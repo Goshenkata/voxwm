@@ -18,7 +18,11 @@ function matchScore(query: string, window: WindowInfo): number {
   const compactQuery = query.replace(/ /g, "");
   if (app && compactQuery.length >= 4 && query.split(" ").length <= 3) {
     const compactApp = app.replace(/ /g, "");
-    if (compactApp.includes(compactQuery) || compactQuery.includes(compactApp)) return 3;
+    if (
+      compactApp.includes(compactQuery) ||
+      (compactApp.length >= 4 && compactQuery.includes(compactApp))
+    )
+      return 3;
   }
   if (` ${title} `.includes(` ${query} `)) return 2;
   if (query.split(" ").every((word) => title.includes(word))) return 1;

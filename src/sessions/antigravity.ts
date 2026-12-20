@@ -92,6 +92,24 @@ async function readProjectFolder(
   }
 }
 
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 /** Read-only SQLite + annotation reader for Antigravity Desktop conversations. */
 export class SqliteAntigravityConversationSource implements AntigravityConversationSource {
   readonly #dir: string;
@@ -136,7 +154,7 @@ export class SqliteAntigravityConversationSource implements AntigravityConversat
       return this.#cached.conversations.slice(0, limit);
     }
     if (this.#pending && this.#pending.limit >= limit) {
-      const rows = await this.#pending.promise;
+      const rows = await raceAbort(this.#pending.promise, signal);
       return rows.slice(0, limit);
     }
     let pending:
@@ -162,7 +180,7 @@ export class SqliteAntigravityConversationSource implements AntigravityConversat
     tracked.catch(() => {});
     pending = { limit, promise: tracked };
     this.#pending = pending;
-    return tracked;
+    return raceAbort(tracked, signal);
   }
 
   #readRows(limit: number): readonly AntigravitySummaryRow[] {

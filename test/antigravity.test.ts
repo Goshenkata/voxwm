@@ -790,5 +790,7 @@ describe("SessionRegistry and SessionsIntegration with AntigravityDesktopProvide
     expect(findWindow("anti gravity", [win])?.id).toBe(49);
     expect(findWindow("antigravity", [win])?.id).toBe(49);
     expect(findWindow("this is a whole sentence about anti gravity", [win])).toBeUndefined();
+    const shortApp = windowInfo({ id: 50, app: "st", title: "shell", workspace: "1" });
+    expect(findWindow("its top", [shortApp])).toBeUndefined();
   });
 });
