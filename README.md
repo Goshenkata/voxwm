@@ -69,7 +69,7 @@ github.com", "put the terminal next to firefox", "click the sign in button". Sen
 several commands always go to the planner: "go to workspace 1, open a terminal and update the
 system, then make firefox fullscreen".
 
-### Agent sessions (Claude Code, Claude Desktop, …)
+### Agent sessions (Claude Code, Claude Desktop, Antigravity, …)
 
 voxwm discovers live sessions from enabled `SessionProvider`s (configured under
 `integrations.sessions`) and lists them under the window they live in:
@@ -89,6 +89,14 @@ Built-in providers:
 - **`claude-desktop`:** lists `claude-desktop` sessions under `com.anthropic.Claude`; switching
   focuses the Claude Desktop window and notifies that picking an individual Desktop session isn't
   supported yet.
+- **`agy`:** detects interactive Antigravity CLI (`agy`) panes in kitty, maps each running PID to
+  its conversation via `/proc/<pid>/fd` (`~/.gemini/antigravity-cli/presence/<uuid>.lock`), reads
+  titles/folders/status read-only from `conversation_summaries.db`, and focuses the kitty tab,
+  pane and OS window.
+- **`antigravity-desktop`:** lists recent unarchived conversations from
+  `~/.gemini/antigravity/conversation_summaries.db` under the Antigravity Desktop window
+  (`antigravity-app`), marks the active conversation `[current]` from the truncated window title,
+  and switches via the conversation picker (`ctrl+k`, type title, `Return`).
 
 ### What the planner sees
 
@@ -132,7 +140,9 @@ Workspace 9 (current):
   Escape to throw Claude's recording away and runs the command. "stop listening" works too.
   In Claude Desktop voxwm presses the composer's dictation shortcut, Ctrl+D (the app's
   `toggle_dictation`), when you start and stop talking, then Enter, since Desktop's dictation
-  only fills in the message box. Other apps go in the settings'
+  only fills in the message box. In Antigravity CLI (`agy`) voxwm toggles F5, waits briefly
+  (`after_delay_ms: 1000`) for `agy`'s "Finishing up..." flush, and presses Return; in Antigravity
+  Desktop (`antigravity-app`) it toggles Ctrl+M and presses Return (with Escape cancelling both). Other apps go in the settings'
   `dictation.targets`, with a key to hold, a key to press at start and stop, or neither.
 
 Limits are in the settings' `integrations` section. Terminal output goes to the local Ollama

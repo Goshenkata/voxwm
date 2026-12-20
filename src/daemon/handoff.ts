@@ -9,6 +9,7 @@ import type { VoiceTarget } from "../integrations/dictation.ts";
 export class Handoff {
   readonly target: VoiceTarget;
   readonly #keyboard: Keyboard;
+  readonly #sleep: (ms: number) => Promise<void>;
   #started: Promise<void> | undefined;
   #ended = false;
   #markDone!: () => void;
@@ -16,9 +17,14 @@ export class Handoff {
    * without the two sets of key presses interleaving. */
   readonly done: Promise<void>;
 
-  constructor(target: VoiceTarget, keyboard: Keyboard) {
+  constructor(
+    target: VoiceTarget,
+    keyboard: Keyboard,
+    sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  ) {
     this.target = target;
     this.#keyboard = keyboard;
+    this.#sleep = sleep;
     this.done = new Promise((resolve) => {
       this.#markDone = resolve;
     });
@@ -40,7 +46,11 @@ export class Handoff {
   finish(): Promise<void> {
     return this.#end(async () => {
       if (!(await this.#stop())) return;
-      if (this.target.after.length) await this.#keyboard.press(this.target.after);
+      if (this.target.after.length) {
+        if (this.target.afterDelayMs && this.target.afterDelayMs > 0)
+          await this.#sleep(this.target.afterDelayMs);
+        await this.#keyboard.press(this.target.after);
+      }
     });
   }
 

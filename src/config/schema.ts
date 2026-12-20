@@ -48,6 +48,8 @@ const VoiceTargetSetting = z
     toggle: Combo.optional(),
     /** Pressed after recording stops, e.g. Return if the app doesn't send by itself. */
     after: z.array(Combo).default([]),
+    /** Optional wait (ms) between stopping recording and pressing `after` keys. */
+    after_delay_ms: z.number().int().min(0).optional(),
     /** Pressed to throw the recording away when it was a command for voxwm. */
     cancel: z.array(Combo).default(["Escape"]),
   })
@@ -171,6 +173,36 @@ export const ConfigSchema = z.object({
             })
             .strict()
             .prefault({}),
+          agy: z
+            .object({
+              enabled: z.boolean().default(true),
+              /** Folder holding agy's `conversation_summaries.db` and `presence/`; `~` expands. */
+              dir: z.string().min(1).default("~/.gemini/antigravity-cli"),
+            })
+            .strict()
+            .prefault({}),
+          antigravity_desktop: z
+            .object({
+              enabled: z.boolean().default(true),
+              /** Folder holding Antigravity Desktop's `conversation_summaries.db` and `annotations/`; `~` expands. */
+              dir: z.string().min(1).default("~/.gemini/antigravity"),
+              /** Folder holding Antigravity project definitions (`<project_id>.json`); `~` expands. */
+              projects_dir: z.string().min(1).default("~/.gemini/config/projects"),
+              /** Window app ids or X11 classes for Antigravity Desktop. */
+              apps: z.array(z.string().min(1)).default(["antigravity-app", "antigravity"]),
+              /** Maximum recent conversations listed from SQLite. */
+              limit: z.number().int().min(1).default(8),
+              /** Shortcut that opens Antigravity's conversation picker. */
+              picker_key: Combo.default("ctrl+k"),
+              /** Wait (ms) after focusing the window before opening the picker. */
+              focus_delay_ms: z.number().int().min(0).default(100),
+              /** Wait (ms) after opening the picker before typing the conversation title. */
+              picker_delay_ms: z.number().int().min(0).default(250),
+              /** Wait (ms) after typing the title before pressing Return. */
+              picker_submit_delay_ms: z.number().int().min(0).default(150),
+            })
+            .strict()
+            .prefault({}),
         })
         .strict()
         .prefault({}),
@@ -205,6 +237,23 @@ export const ConfigSchema = z.object({
           apps: ["com.anthropic.Claude"],
           toggle: "ctrl+d",
           // Its dictation only fills in the message box; Enter sends it.
+          after: ["Return"],
+          cancel: ["Escape"],
+        },
+        // Antigravity CLI (`agy`): F5 toggles built-in dictation; wait for "Finishing up..." before Return submits.
+        {
+          name: "Antigravity CLI",
+          terminal_programs: ["agy"],
+          toggle: "F5",
+          after: ["Return"],
+          after_delay_ms: 1_000,
+          cancel: ["Escape"],
+        },
+        // Antigravity Desktop: Ctrl+M toggles streaming dictation; Return awaits finalization and sends.
+        {
+          name: "Antigravity",
+          apps: ["antigravity-app", "antigravity"],
+          toggle: "ctrl+m",
           after: ["Return"],
           cancel: ["Escape"],
         },

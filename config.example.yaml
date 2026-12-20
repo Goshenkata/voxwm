@@ -91,6 +91,21 @@ integrations:
       # Live Claude Desktop sessions (listed under com.anthropic.Claude).
       enabled: true
       dir: ~/.claude/sessions
+    agy:
+      # Interactive Antigravity CLI (`agy`) panes in kitty (mapped via presence/*.lock + SQLite).
+      enabled: true
+      dir: ~/.gemini/antigravity-cli
+    antigravity_desktop:
+      # Recent Antigravity Desktop conversations from SQLite (switched via Ctrl+K picker).
+      enabled: true
+      dir: ~/.gemini/antigravity
+      projects_dir: ~/.gemini/config/projects
+      apps: [antigravity-app, antigravity]
+      limit: 8
+      picker_key: ctrl+k
+      focus_delay_ms: 100
+      picker_delay_ms: 250
+      picker_submit_delay_ms: 150
 
 # Chat windows with their own voice input. While one is focused, voxwm doesn't act on what you
 # say: it starts the app's dictation when you start talking and stops it when you stop, and the
@@ -116,6 +131,21 @@ dictation:
       apps: [com.anthropic.Claude]
       toggle: ctrl+d                # pressed when you start and again when you stop
       after: [Return]               # its dictation only fills in the box; Enter sends it
+      cancel: [Escape]
+    # Antigravity CLI (`agy`): F5 toggles built-in dictation; wait for "Finishing up..." to clear
+    # before Return submits (an immediate Return only inserts interim text without sending).
+    - name: Antigravity CLI
+      terminal_programs: [agy]      # found through the kitty integration
+      toggle: F5
+      after: [Return]
+      after_delay_ms: 1000
+      cancel: [Escape]
+    # Antigravity Desktop: Ctrl+M toggles streaming dictation (use `hold: ctrl+m` if your account
+    # uses hold-to-record fallback); Return awaits finalization and sends.
+    - name: Antigravity
+      apps: [antigravity-app, antigravity]
+      toggle: ctrl+m
+      after: [Return]
       cancel: [Escape]
 
 safety:

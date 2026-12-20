@@ -32,6 +32,8 @@ export interface VoiceTarget {
   readonly trigger?: { readonly hold: KeyCombo } | { readonly toggle: readonly KeyCombo[] };
   /** Pressed after recording stops, such as Return when the app doesn't send by itself. */
   readonly after: readonly KeyCombo[];
+  /** Optional wait (ms) between stopping recording and pressing `after` keys. */
+  readonly afterDelayMs?: number | undefined;
   /** Pressed to throw the recording away when what you said was a command for voxwm. */
   readonly cancel: readonly KeyCombo[];
 }
