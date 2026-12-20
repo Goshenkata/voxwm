@@ -1,3 +1,6 @@
 node_modules/
 *.log
 /test/fixtures/generated/
+
+# Local agent working notes (briefs, research); see AGENTS.md
+/.work/
