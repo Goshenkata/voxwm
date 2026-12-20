@@ -65,6 +65,7 @@ const EXAMPLES = `Examples:
 "switch to the claude session about the database" -> {"steps":[{"action":"switch_session","session":"database","app":"claude"}]}
 "put this on workspace 4 and go there" -> {"steps":[{"action":"move_to_workspace","workspace":4,"follow":true}]}
 "look up the weather in Sofia" -> {"steps":[{"action":"web_search","query":"weather in Sofia"}]}
+"go back a few pages" -> {"steps":[{"action":"history","direction":"back","count":3}]}
 "click the sign in button" -> {"steps":[{"action":"click","target":"Sign in button"}]}
 "what's the weather like" -> {"steps":[]}`;
 
@@ -77,7 +78,8 @@ ${describeActions()}
 Rules:
 - Use as few steps as possible. Prefer window manager actions and keyboard shortcuts; use click only for something visible on screen with no shortcut.
 - Key combos look like "ctrl+t", "ctrl+shift+t", "alt+Left", "Return", "Escape", "F5". Modifiers: ctrl, shift, alt, super.
-- Common shortcuts: new tab ctrl+t, close tab ctrl+w, address bar ctrl+l, reload F5, back alt+Left, copy ctrl+c, paste ctrl+v, save ctrl+s, find ctrl+f.
+- Common shortcuts: new tab ctrl+t, close tab ctrl+w, address bar ctrl+l, reload F5, copy ctrl+c, paste ctrl+v, save ctrl+s, find ctrl+f.
+- To go back or forward a page (in a browser or any other app), use history, not keys.
 - Only launch apps from the installed list.
 - In a browser, use switch_tab for open tabs, open_url for addresses and web_search for searches. For click, copy the quoted name of a "page:" line exactly.
 - Use switch_session to switch to an open agent session or conversation, using words from its session line (and optional "app" to narrow by provider when several apps have sessions).

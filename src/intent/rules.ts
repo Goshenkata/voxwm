@@ -5,6 +5,7 @@
  */
 import { formatCombo, parseComboSequence } from "../actions/keys.ts";
 import type { Plan, Step, WindowOp } from "../actions/schema.ts";
+import { type BrowserName, MAX_HISTORY_STEPS } from "../browser/types.ts";
 import type { Direction } from "../core/types.ts";
 import type { WindowInfo } from "../desktop/types.ts";
 import { normalizeText, parseNumber } from "./normalize.ts";
@@ -119,7 +120,58 @@ export function spokenAddress(utterance: Utterance): string | undefined {
   return spoken?.replace(/ dot /g, ".");
 }
 
+/** "2 pages", "two times", "by 3 steps", "a page", "twice" after "go back". */
+const HISTORY_COUNT = "(?: (?:by )?(\\w+) (?:pages?|times|steps?)| (once|twice|thrice))?";
+/** "in history", "in the browser", "in firefox", "in chrome's history". */
+const HISTORY_WHERE =
+  "(?: (?:in|on) (?:the |my |this )?(history|browser|web browser|tab|firefox|chromium|google chrome|chrome)(?:'s)?(?: history)?)?";
+const HISTORY_DIRECTION = "(back|backwards?|forwards?)";
+
+const COUNT_WORDS: Readonly<Record<string, number>> = { a: 1, an: 1, once: 1, twice: 2, thrice: 3 };
+const HISTORY_BROWSERS: Readonly<Record<string, BrowserName>> = {
+  firefox: "firefox",
+  chromium: "chromium",
+  chrome: "chromium",
+  "google chrome": "chromium",
+};
+
+/**
+ * "go back 2 pages in firefox" → a history step. A count voxwm can't do ("go back 50 pages") goes
+ * to the planner. Naming a browser, or history, sends it to the browser even when another window
+ * is in front; otherwise the step acts on the focused window.
+ */
+function historyStep(
+  u: Utterance,
+  direction: string,
+  countWord: string | undefined,
+  where: string | undefined,
+): Intent | undefined {
+  const count = countWord === undefined ? 1 : (COUNT_WORDS[countWord] ?? parseNumber(countWord));
+  if (count === undefined || count < 1 || count > MAX_HISTORY_STEPS) return undefined;
+  const browser = where === undefined ? undefined : (HISTORY_BROWSERS[where] ?? "any");
+  return plan(u, {
+    action: "history",
+    direction: direction.startsWith("back") ? "back" : "forward",
+    ...(count > 1 ? { count } : {}),
+    ...(browser ? { browser } : {}),
+  });
+}
+
 const BROWSER_RULES: readonly Rule[] = [
+  {
+    id: "history",
+    pattern: new RegExp(
+      `^(?:(?:go|navigate) )?${HISTORY_DIRECTION}${HISTORY_COUNT}${HISTORY_WHERE}$`,
+    ),
+    build: (m, u) => historyStep(u, m[1] ?? "", m[2] ?? m[3], m[4]),
+  },
+  {
+    id: "history:count-first",
+    pattern: new RegExp(
+      `^(?:go|navigate) (\\w+) (?:pages?|steps?) ${HISTORY_DIRECTION}${HISTORY_WHERE}$`,
+    ),
+    build: (m, u) => historyStep(u, m[2] ?? "", m[1], m[3]),
+  },
   {
     id: "tab-number",
     pattern:

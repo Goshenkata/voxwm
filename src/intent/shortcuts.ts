@@ -35,8 +35,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
     pattern: new RegExp(`^(?:reload|refresh) ?${the}(?:page|tab)?$`),
     combos: ["F5"],
   },
-  { id: "back", pattern: /^(?:go )?back(?: a page)?$/, combos: ["alt+Left"] },
-  { id: "forward", pattern: /^(?:go )?forward(?: a page)?$/, combos: ["alt+Right"] },
+  // "go back" / "go forward" are the history rule in rules.ts: the browser's own history when a
+  // connected browser is in front, Alt+Left / Alt+Right elsewhere.
   {
     id: "address-bar",
     pattern: /^(?:focus |go to )?(?:the )?(?:address|url|location) bar$/,

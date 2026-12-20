@@ -3,8 +3,14 @@
  * type makes the compiler reject a StepSchema action without a handler here.
  */
 import type { AppCatalog } from "../apps/catalog.ts";
-import { findTab, focusTabWindow, normalizeUrl, pickBrowser } from "../browser/actions.ts";
-import { type BrowserServices, browserOfApp } from "../browser/types.ts";
+import {
+  findTab,
+  focusTabWindow,
+  historyRoute,
+  normalizeUrl,
+  pickBrowser,
+} from "../browser/actions.ts";
+import { type BrowserServices, browserOfApp, type HistoryDirection } from "../browser/types.ts";
 import { CancelledError } from "../core/types.ts";
 import type { Desktop, WindowInfo } from "../desktop/types.ts";
 import { onWindow, wmCommands } from "../desktop/wm-commands.ts";
@@ -74,6 +80,12 @@ const DESTRUCTIVE_COMBOS = new Set(
 );
 
 const isEnter = (combo: KeyCombo) => combo.modifiers.length === 0 && combo.key === "Return";
+
+/** Back and forward outside the extension: browsers, file managers and most editors. */
+const HISTORY_KEYS: Readonly<Record<HistoryDirection, KeyCombo>> = {
+  back: { modifiers: ["alt"], key: "Left" },
+  forward: { modifiers: ["alt"], key: "Right" },
+};
 const inTerminal = (context: RiskContext) =>
   context.focused !== undefined && context.isTerminal(context.focused.app);
 
@@ -359,6 +371,30 @@ export const actionHandlers: ActionHandlers = {
       const name = await pickBrowser(c.browser, await c.snapshot(), c.signal);
       if (!name) throw new Error("no browser is connected to voxwm");
       await c.browser.tabs.search(name, s.query, c.signal);
+    },
+  },
+
+  history: {
+    describe: (s) =>
+      `${s.direction}${(s.count ?? 1) > 1 ? ` ${s.count} pages` : ""}${s.browser ? ` in ${s.browser === "any" ? "the browser" : s.browser}` : ""}`,
+    risk: safe,
+    run: async (s, c) => {
+      const count = s.count ?? 1;
+      const route = await historyRoute(c.browser, s.browser, await c.snapshot(), c.signal);
+      if (route.via === "extension") {
+        try {
+          await c.browser.tabs.history(route.browser, s.direction, count, c.signal);
+          return;
+        } catch (error) {
+          // The browser is in front, so its own keys do the same (e.g. an older extension).
+          if (c.signal.aborted || !route.keysIfFails) throw error;
+        }
+      }
+      const key = HISTORY_KEYS[s.direction];
+      await c.desktop.keyboard.press(
+        Array.from({ length: count }, () => key),
+        c.signal,
+      );
     },
   },
 

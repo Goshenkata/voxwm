@@ -70,7 +70,12 @@ const onlyKeys =
 const typed = (s: readonly Step[]) => s.find((x) => x.action === "type");
 
 const CASES: [string, Check][] = [
-  ["go back a page", onlyKeys("alt+left")],
+  [
+    "go back a page",
+    (s) =>
+      onlyKeys("alt+left")(s) ||
+      (s.length === 1 && s[0]?.action === "history" && s[0].direction === "back"),
+  ],
   ["close this tab", onlyKeys("ctrl+w")],
   ["reload the page", onlyKeys("f5", "ctrl+r")],
   ["zoom in", onlyKeys("ctrl+plus", "ctrl+equal", "ctrl+shift+plus", "ctrl+shift+equal")],
