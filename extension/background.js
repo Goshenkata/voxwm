@@ -243,7 +243,7 @@ async function voxwmMedia({ op, seconds }) {
       navigator.userActivation?.hasBeenActive === false;
     return {
       status,
-      muted: el.muted || el.volume === 0,
+      muted: el.muted,
       currentTime: el.currentTime,
       duration: Number.isFinite(el.duration) ? el.duration : null,
       autoplayBlocked: memory.blocked || waitingForClick,

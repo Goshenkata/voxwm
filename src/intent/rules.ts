@@ -199,9 +199,7 @@ const SEEK_AMOUNT = "(\\w+) (seconds?|secs?|minutes?|mins?)";
 const MEDIA_RULES: readonly Rule[] = [
   {
     id: "media:play",
-    pattern: new RegExp(
-      `^(?:play|resume|unpause|continue|keep playing)(?: (?:it|${MEDIA_THING}))?$`,
-    ),
+    pattern: new RegExp(`^(?:play|resume|unpause|keep playing)(?: (?:it|${MEDIA_THING}))?$`),
     build: (_m, u) => mediaStep(u, "play"),
   },
   {

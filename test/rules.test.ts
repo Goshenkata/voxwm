@@ -259,6 +259,7 @@ describe("media rules", () => {
     "skip ahead banana seconds",
     "skip ahead 0 seconds",
     "stop",
+    "continue", // "keep going" belongs to the agent loop
   ])("%j is not a media step", async (raw) => {
     const result = await steps(raw);
     expect(result?.some((step) => step.action === "media") ?? false).toBe(false);

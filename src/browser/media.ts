@@ -101,7 +101,7 @@ export async function pageMedia({ op, seconds }: PageMediaRequest): Promise<unkn
       navigator.userActivation?.hasBeenActive === false;
     return {
       status,
-      muted: el.muted || el.volume === 0,
+      muted: el.muted,
       currentTime: el.currentTime,
       duration: Number.isFinite(el.duration) ? el.duration : null,
       autoplayBlocked: memory.blocked || waitingForClick,
@@ -229,10 +229,7 @@ export function extensionRunner(channel: ExtensionChannel): MediaRunner {
       if (error instanceof Error && /unknown request/.test(error.message))
         throw new Error(`the voxwm extension in ${browser} is out of date (voxwm browser install)`);
       // A page the extension may not script (about: pages) has no media to control.
-      if (
-        error instanceof Error &&
-        /Missing host permission|cannot access|Cannot access/.test(error.message)
-      )
+      if (error instanceof Error && /missing host permission|cannot access/i.test(error.message))
         return { found: false };
       throw error;
     });
