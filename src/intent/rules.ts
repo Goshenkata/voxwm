@@ -185,7 +185,7 @@ const SESSION_RULES: readonly Rule[] = [
   {
     id: "session-switch",
     pattern:
-      /^(?:go to|switch to|open|show|find|bring up|focus)(?: the| my)? (.+?) (?:session|conversation|chat)$|^(?:(?:go to|switch to|open|show|find|bring up|focus) )?(?:(?:the|my) )?(?:([a-z0-9-]+(?: [a-z0-9-]+)?) )?(?:session|conversation|chat) (?:(?:about|for|on|in|named|called) )?(.+)$/,
+      /^(?:go to|switch to|open|show|find|bring up|focus)(?: the| my)? (.+?) (?:session|conversation|chat)$|^(?:(?:go to|switch to|open|show|find|bring up|focus) )?(?:(?:the|my) )?(?:([a-z0-9-]+(?: [a-z0-9-]+)?) )?(?:session|conversation|chat) (?:(?:about|for|on|in|named|called) )?(?:(?:the|my) )?(.+)$/,
     build: async (m, u, ctx) => {
       const words = (m[1] ?? m[3] ?? "").trim();
       const app = m[2]?.trim();

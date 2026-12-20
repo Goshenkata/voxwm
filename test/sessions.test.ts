@@ -252,6 +252,40 @@ describe("shared kitty helper and caching", () => {
     );
     expect(listCalls).toBe(1);
   });
+
+  it("invalidates in-flight kitty cache when focus() runs", async () => {
+    let listCalls = 0;
+    let releaseFirst!: () => void;
+    const first = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const remote: KittyRemote = {
+      sockets: async () => ["/run/kitty-400"],
+      pid: async () => 400,
+      list: async () => {
+        listCalls++;
+        if (listCalls === 1) await first;
+        return [kittyOs];
+      },
+      text: async () => "",
+      focusWindow: async () => {},
+      focusTab: async () => {},
+    };
+    const helper = new KittyHelper(remote, 300);
+    const pending = helper.instances(signal());
+    const loc = locatePidsInKitty(
+      new Set([2002]),
+      [kittyWindow],
+      [{ socket: "/run/kitty-400", pid: 400, osWindows: [kittyOs] }],
+    ).get(2002);
+    if (!loc) throw new Error("expected kitty location");
+    await helper.focus(loc, fakeDesktop([kittyWindow]).desktop, [kittyWindow], signal());
+    releaseFirst();
+    await pending;
+    // The pre-focus in-flight fetch must not have populated the cache.
+    await helper.instances(signal());
+    expect(listCalls).toBe(2);
+  });
 });
 
 describe("Claude providers and generic SessionsIntegration view lines", () => {
@@ -463,6 +497,23 @@ describe("SessionRegistry with multiple providers", () => {
     expect(list.map((e) => e.session.id)).toEqual(["g1"]);
   });
 
+  it("skips a hung provider that ignores AbortSignal once timeoutMs elapses", async () => {
+    const hung: SessionProvider = {
+      id: "hung",
+      kind: "hung session",
+      sessions: () => new Promise(() => {}),
+      focus: async () => {},
+    };
+    const healthy = provider("gemini-cli", "gemini session", [
+      agentSession({ provider: "gemini-cli", id: "g1", title: "Fast session", windowId: 1 }),
+    ]);
+    const registry = new SessionRegistry([hung, healthy.provider], new FuzzySessionMatcher(0.4), {
+      timeoutMs: 30,
+    });
+    const list = await registry.list({ windows: [], signal: signal() });
+    expect(list.map((e) => e.session.id)).toEqual(["g1"]);
+  });
+
   it("resolves duplicate titles across providers by focus and current workspace preference", async () => {
     const claude = provider("claude-code", "claude session", [
       agentSession({
@@ -599,6 +650,22 @@ describe("session matching (fuzzy + embedding)", () => {
     expect(
       (await embedding.find("database", dupes, signal(), (s) => (s.id === "d2" ? 4 : 0)))?.id,
     ).toBe("d2");
+
+    // When minMargin is smaller than tie slack, a clear winner is not rejected on equal preference.
+    const tight = new EmbeddingSessionMatcher(
+      {
+        embed: async (_m, input) =>
+          input.map((t) =>
+            t.includes("query:") ? [1, 0] : t.includes("Winner") ? [0.9, 0.4359] : [0.885, 0.4656],
+          ),
+      },
+      { model: "m", minSimilarity: 0.5, minMargin: 0.01, timeoutMs: 1_000 },
+    );
+    const items = [
+      agentSession({ id: "w", title: "Winner" }),
+      agentSession({ id: "r", title: "Runner" }),
+    ];
+    expect((await tight.find("test", items, signal(), () => 0))?.id).toBe("w");
   });
 });
 
@@ -624,7 +691,7 @@ describe("session-switch rule", () => {
     ["go to session voice dictation", [{ action: "switch_session", session: "voice dictation" }]],
     [
       "switch to the claude session about the database",
-      [{ action: "switch_session", session: "the database", app: "claude" }],
+      [{ action: "switch_session", session: "database", app: "claude" }],
     ],
     [
       "go to the database claude session",
@@ -764,10 +831,13 @@ describe("switch_session handler", () => {
     ]);
   });
 
-  it("throws clearly when no session matches", async () => {
+  it("throws clearly when no session matches (including app when narrowed)", async () => {
     const { run } = setup({ tabActive: true, paneActive: true });
     await expect(run({ action: "switch_session", session: "nonexistent" })).rejects.toThrow(
       /no session matches/,
     );
+    await expect(
+      run({ action: "switch_session", session: "nonexistent", app: "claude" }),
+    ).rejects.toThrow(/no claude session matches/);
   });
 });

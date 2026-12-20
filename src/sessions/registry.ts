@@ -173,6 +173,24 @@ export const NO_SESSIONS: SessionServices = {
   },
 };
 
+function raceSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 export class SessionRegistry implements SessionServices {
   readonly #providers: readonly SessionProvider[];
   readonly #matcher: SessionMatcher;
@@ -195,7 +213,10 @@ export class SessionRegistry implements SessionServices {
     const results = await Promise.all(
       this.#providers.map(async (provider): Promise<readonly SessionEntry[]> => {
         try {
-          const sessions = await provider.sessions({ windows: request.windows, signal });
+          const sessions = await raceSignal(
+            provider.sessions({ windows: request.windows, signal }),
+            signal,
+          );
           return sessions.map((session) => ({ session, provider }));
         } catch {
           return [];
@@ -223,8 +244,20 @@ export class SessionRegistry implements SessionServices {
         lookup.app ? `no ${lookup.app} session is running` : "no agent session is running",
       );
     }
-    const match = await this.#matchEntries(entries, lookup, context.windows, context.signal);
-    if (!match) throw new Error(`no session matches "${lookup.query}"`);
+    const match = await this.#matchEntries(
+      scoped,
+      lookup.app ? { query: lookup.query } : lookup,
+      context.windows,
+      context.signal,
+      Boolean(lookup.app),
+    );
+    if (!match) {
+      throw new Error(
+        lookup.app
+          ? `no ${lookup.app} session matches "${lookup.query}"`
+          : `no session matches "${lookup.query}"`,
+      );
+    }
     await match.provider.focus(match.session, context);
     return match.session;
   }
@@ -234,6 +267,7 @@ export class SessionRegistry implements SessionServices {
     lookup: SessionLookup,
     windows: readonly WindowInfo[],
     signal: AbortSignal,
+    alreadyScoped = false,
   ): Promise<SessionEntry | undefined> {
     if (entries.length === 0) return undefined;
     const prefer = windowPreference(windows);
@@ -252,13 +286,15 @@ export class SessionRegistry implements SessionServices {
       return findIn(pool, lookup.query);
     }
 
-    const split = splitTrailingProvider(lookup.query, this.#providers);
-    if (split) {
-      const narrowed = await findIn(
-        entries.filter((e) => matchesProvider(e.provider, split.app)),
-        split.query,
-      );
-      if (narrowed) return narrowed;
+    if (!alreadyScoped) {
+      const split = splitTrailingProvider(lookup.query, this.#providers);
+      if (split) {
+        const narrowed = await findIn(
+          entries.filter((e) => matchesProvider(e.provider, split.app)),
+          split.query,
+        );
+        if (narrowed) return narrowed;
+      }
     }
 
     return findIn(entries, lookup.query);

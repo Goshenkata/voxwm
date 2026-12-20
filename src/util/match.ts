@@ -194,19 +194,18 @@ export class EmbeddingItemMatcher<T> implements ItemMatcher<T> {
     const ranked = await this.scores(query, items, signal);
     const [first, second] = ranked;
     if (!first || first.score < this.#options.minSimilarity) return undefined;
-    if (prefer && second && first.score - second.score <= EMBEDDING_TIE_SLACK) {
+    if (second && first.score - second.score < this.#options.minMargin) {
+      if (!prefer || first.score - second.score > EMBEDDING_TIE_SLACK) return undefined;
       // Near-tied top matches (e.g. identical titles across providers): break the tie only if
-      // preference picks a unique winner and every non-tied runner-up is below minMargin.
+      // preference picks a unique winner and every non-tied runner-up clears minMargin.
       const next = ranked.find((r) => first.score - r.score > EMBEDDING_TIE_SLACK);
       if (next && first.score - next.score < this.#options.minMargin) return undefined;
       const tied = ranked
         .filter((r) => first.score - r.score <= EMBEDDING_TIE_SLACK)
         .map((r) => ({ item: r.item, rank: toRank(prefer, r.item) }))
         .sort((a, b) => b.rank - a.rank);
-      if (tied[0] && tied[1] && tied[0].rank > tied[1].rank) return tied[0].item;
-      return undefined;
+      return tied[0] && tied[1] && tied[0].rank > tied[1].rank ? tied[0].item : undefined;
     }
-    if (second && first.score - second.score < this.#options.minMargin) return undefined;
     return first.item;
   }
 }

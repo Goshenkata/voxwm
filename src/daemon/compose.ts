@@ -80,15 +80,20 @@ function createSessionServices(
   const settings = config.integrations.sessions;
   if (!settings.enabled) return NO_SESSIONS;
   const providers: SessionProvider[] = [];
+  const claudeSources = new Map<string, FileClaudeSessionSource>();
+  const claudeSource = (dir: string) => {
+    let source = claudeSources.get(dir);
+    if (!source) {
+      source = new FileClaudeSessionSource(dir, undefined, { cacheTtlMs: 300 });
+      claudeSources.set(dir, source);
+    }
+    return source;
+  };
   if (settings.claude_code.enabled) {
-    providers.push(
-      new ClaudeCodeProvider(new FileClaudeSessionSource(settings.claude_code.dir), kitty),
-    );
+    providers.push(new ClaudeCodeProvider(claudeSource(settings.claude_code.dir), kitty));
   }
   if (settings.claude_desktop.enabled) {
-    providers.push(
-      new ClaudeDesktopProvider(new FileClaudeSessionSource(settings.claude_desktop.dir)),
-    );
+    providers.push(new ClaudeDesktopProvider(claudeSource(settings.claude_desktop.dir)));
   }
   if (providers.length === 0) return NO_SESSIONS;
   const fuzzy = new FuzzySessionMatcher(settings.fuzzy_threshold);

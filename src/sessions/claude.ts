@@ -82,14 +82,44 @@ export class LinuxProcessInspector implements ProcessInspector {
 export class FileClaudeSessionSource implements ClaudeSessionSource {
   readonly #dir: string;
   readonly #processes: ProcessInspector;
+  readonly #ttlMs: number;
+  #cached: { readonly at: number; readonly records: readonly ClaudeSessionRecord[] } | undefined;
+  #pending: Promise<readonly ClaudeSessionRecord[]> | undefined;
 
-  constructor(dir: string, processes: ProcessInspector = new LinuxProcessInspector()) {
+  constructor(
+    dir: string,
+    processes: ProcessInspector = new LinuxProcessInspector(),
+    options: { readonly cacheTtlMs?: number } = {},
+  ) {
     this.#dir = dir;
     this.#processes = processes;
+    this.#ttlMs = options.cacheTtlMs ?? 0;
   }
 
   async records(signal: AbortSignal): Promise<readonly ClaudeSessionRecord[]> {
     signal.throwIfAborted();
+    if (this.#ttlMs <= 0) return this.#load(signal);
+    if (this.#cached && performance.now() - this.#cached.at < this.#ttlMs)
+      return this.#cached.records;
+    if (!this.#pending) {
+      const fetchPromise = this.#load(AbortSignal.timeout(1_500)).then(
+        (records) => {
+          this.#cached = { at: performance.now(), records };
+          this.#pending = undefined;
+          return records;
+        },
+        (error) => {
+          this.#pending = undefined;
+          throw error;
+        },
+      );
+      fetchPromise.catch(() => {});
+      this.#pending = fetchPromise;
+    }
+    return this.#pending;
+  }
+
+  async #load(signal: AbortSignal): Promise<readonly ClaudeSessionRecord[]> {
     let entries: { name: string; isFile(): boolean }[];
     try {
       entries = await readdir(this.#dir, { withFileTypes: true });

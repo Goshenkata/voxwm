@@ -299,6 +299,7 @@ const FETCH_TIMEOUT_MS = 1_500;
 export class KittyHelper implements KittyTerminalHelper {
   readonly #remote: KittyRemote;
   readonly #ttlMs: number;
+  #generation = 0;
   #cached: { readonly at: number; readonly instances: readonly KittyInstance[] } | undefined;
   #pending: Promise<readonly KittyInstance[]> | undefined;
 
@@ -312,17 +313,22 @@ export class KittyHelper implements KittyTerminalHelper {
     if (this.#cached && performance.now() - this.#cached.at < this.#ttlMs)
       return this.#cached.instances;
     if (!this.#pending) {
+      const gen = this.#generation;
       const fetchPromise = kittyInstances(this.#remote, AbortSignal.timeout(FETCH_TIMEOUT_MS)).then(
         (instances) => {
-          this.#cached = { at: performance.now(), instances };
-          this.#pending = undefined;
+          if (this.#generation === gen) {
+            this.#cached = { at: performance.now(), instances };
+            this.#pending = undefined;
+          }
           return instances;
         },
         (error) => {
-          this.#pending = undefined;
+          if (this.#generation === gen) this.#pending = undefined;
           throw error;
         },
       );
+      // Prevent unhandled rejections if every caller waiting on this shared fetch aborts first.
+      fetchPromise.catch(() => {});
       this.#pending = fetchPromise;
     }
     return raceAbort(this.#pending, signal);
@@ -344,7 +350,9 @@ export class KittyHelper implements KittyTerminalHelper {
     windows: readonly WindowInfo[],
     signal: AbortSignal,
   ): Promise<void> {
+    this.#generation++;
     this.#cached = undefined;
+    this.#pending = undefined;
     if (!location.tab.is_active)
       await this.#remote.focusTab(location.socket, location.tab.id, signal);
     if (!location.pane.is_active || !location.tab.is_active)
