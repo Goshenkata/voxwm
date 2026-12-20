@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { Executor } from "../src/actions/executor.ts";
 import { actionHandlers } from "../src/actions/handlers.ts";
-import type { Plan, Step } from "../src/actions/schema.ts";
+import { type Plan, type Step, StepSchema } from "../src/actions/schema.ts";
 import { describeSystem, gatherSystemFacts, parseOsRelease } from "../src/apps/system.ts";
 import { runRounds } from "../src/daemon/rounds.ts";
 import { windowsFromTree } from "../src/desktop/i3-compatible.ts";
 import type { WindowInfo } from "../src/desktop/types.ts";
 import { describeWindows } from "../src/intent/describe.ts";
-import { MAX_ROUNDS } from "../src/intent/planner.ts";
+import { MAX_ROUNDS, systemPrompt } from "../src/intent/planner.ts";
 import { IntentRouter } from "../src/intent/router.ts";
 import { isCompound } from "../src/intent/rules.ts";
 import type { Resolver } from "../src/intent/types.ts";
@@ -229,5 +229,34 @@ describe("window sizes in the view", () => {
     expect(sizeOf(left, [left, right, below])).toEqual(["60% wide"]);
     expect(sizeOf(right, [left, right, below])).toEqual(["40% wide", "50% tall"]);
     expect(sizeOf(left, [left])).toEqual([]);
+  });
+});
+
+describe("page refs in plans", () => {
+  const parse = (step: unknown) => StepSchema.safeParse(step).success;
+
+  it("accepts a ref on click, type, key and scroll, and select with a ref and option", () => {
+    expect(parse({ action: "click", ref: 13 })).toBe(true);
+    expect(parse({ action: "click", target: "Sign in" })).toBe(true);
+    expect(parse({ action: "click", ref: 13, target: "Play" })).toBe(true);
+    expect(parse({ action: "type", ref: 14, text: "cats", submit: true })).toBe(true);
+    expect(parse({ action: "key", ref: 14, combos: ["Escape"] })).toBe(true);
+    expect(parse({ action: "scroll", ref: 3, direction: "down", amount: 4 })).toBe(true);
+    expect(parse({ action: "select", ref: 7, option: "Newest" })).toBe(true);
+  });
+
+  it("rejects a click with neither, and bad refs", () => {
+    expect(parse({ action: "click" })).toBe(false);
+    expect(parse({ action: "click", ref: 0 })).toBe(false);
+    expect(parse({ action: "click", ref: 1.5 })).toBe(false);
+    expect(parse({ action: "select", ref: 7 })).toBe(false);
+  });
+
+  it("tells the planner about refs", () => {
+    const prompt = systemPrompt("sway");
+    expect(prompt).toContain('[12] button "Play"');
+    expect(prompt).toContain("- select {ref, option}");
+    expect(prompt).toContain("- click {target?, ref?, button?, double?}");
+    expect(prompt).not.toContain('"page:"');
   });
 });

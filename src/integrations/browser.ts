@@ -56,12 +56,6 @@ export function pairWindows(
   return pairs;
 }
 
-/** "link: Sign in" → 'page: link "Sign in"'. */
-function pageLine(item: string): string {
-  const colon = item.indexOf(": ");
-  return colon > 0 ? `page: ${item.slice(0, colon)} "${item.slice(colon + 2)}"` : `page: ${item}`;
-}
-
 export class BrowserIntegration implements WindowIntegration {
   readonly id = "browser";
   readonly #browser: BrowserServices;
@@ -80,7 +74,7 @@ export class BrowserIntegration implements WindowIntegration {
     const [all, items] = await Promise.all([
       tabs.tabs(signal).catch(() => []),
       focusedBrowser && page.handles(focusedBrowser)
-        ? page.elements(focusedBrowser, signal).catch(() => [])
+        ? page.elements(focusedBrowser, signal, this.#limits.pageItems).catch(() => [])
         : [],
     ]);
     const { tabsPerWindow, pageItems, titleLength } = this.#limits;
@@ -94,8 +88,8 @@ export class BrowserIntegration implements WindowIntegration {
       lines.set(id, more > 0 ? [...shown, `… ${more} more tabs`] : shown);
     }
     if (focused && focusedBrowser && items.length) {
-      const page = items.slice(0, pageItems).map(pageLine);
-      lines.set(focused.id, [...(lines.get(focused.id) ?? []), ...page]);
+      const elements = items.slice(0, pageItems);
+      lines.set(focused.id, [...(lines.get(focused.id) ?? []), ...elements]);
     }
     return lines;
   }

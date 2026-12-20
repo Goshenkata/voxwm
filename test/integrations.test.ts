@@ -51,7 +51,7 @@ describe("browser integration", () => {
   it("lists tabs under their window and page items under the focused one", async () => {
     const { browser } = fakeBrowser(tabs, {
       handles: (b) => b === "firefox",
-      elements: async () => ["link: Adele - Hello", "button: Search"],
+      elements: async () => ['[1] link "Adele - Hello"', '[2] button "Search"'],
     });
     const lines = await new BrowserIntegration(browser).describe({
       windows: [firefoxA, firefoxB],
@@ -64,9 +64,27 @@ describe("browser integration", () => {
     ]);
     expect(lines.get(11)).toEqual([
       "tab 1: Adele - YouTube (youtube.com) [current]",
-      'page: link "Adele - Hello"',
-      'page: button "Search"',
+      '[1] link "Adele - Hello"',
+      '[2] button "Search"',
     ]);
+  });
+
+  it("asks for and shows at most pageItems numbered elements, field values included", async () => {
+    const asked: (number | undefined)[] = [];
+    const { browser } = fakeBrowser(tabs, {
+      handles: () => true,
+      elements: async (_b, _s, limit) => {
+        asked.push(limit);
+        return ['[1] textbox "Search" = "jazz"', '[2] button "Go"', '[3] link "Extra"'];
+      },
+    });
+    const lines = await new BrowserIntegration(browser, { pageItems: 2 }).describe({
+      windows: [firefoxB],
+      focused: firefoxB,
+      signal: signal(),
+    });
+    expect(asked).toEqual([2]);
+    expect(lines.get(11)?.slice(1)).toEqual(['[1] textbox "Search" = "jazz"', '[2] button "Go"']);
   });
 
   it("caps the tabs per window", async () => {

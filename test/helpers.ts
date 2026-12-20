@@ -120,7 +120,13 @@ export function fakeBrowser(
       },
       ...tabOverrides,
     },
-    page: { handles: () => false, click: async () => false, elements: async () => [], ...page },
+    page: {
+      handles: () => false,
+      click: async () => false,
+      elements: async () => [],
+      act: async () => {},
+      ...page,
+    },
   };
   return { browser, calls };
 }

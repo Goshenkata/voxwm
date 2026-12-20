@@ -2,8 +2,9 @@
  * voxwm browser bridge. Connects to the local `voxwm` native messaging host and answers its
  * requests: list, switch, close and open tabs, search, go back and forward in the active tab's
  * history, and (where the build has page access, i.e. Firefox) list the active page's buttons,
- * links and fields and click one by name. Page access only happens when voxwm asks, only in the
- * active tab of the focused window, and returns element names only. No network requests are made.
+ * links and fields (numbered) and click or fill one by name or number. Page access only happens when
+ * voxwm asks, only in the active tab of the focused window, and returns element names and field
+ * values (never a password's). No network requests are made.
  *
  * Shared by the Chromium (MV3 service worker) and Firefox (MV2 background page) builds.
  */
@@ -66,11 +67,14 @@ async function activeTab() {
 
 /**
  * Runs inside the page (serialized by scripting.executeScript, so it must be self-contained).
- * op "elements": the visible controls as "kind: name" lines, for the planner.
+ * op "elements": numbers the visible controls (on-screen ones top to bottom first), tags each with
+ * a `data-voxwm-ref` attribute and returns {ref, role, name, value} objects for the planner.
+ * op "act": does `action` ({kind: click|focus|fill|select|scroll, ref, ...}) to the element a
+ * ref of the latest "elements" names; {ok: false, stale: true} when it is gone.
  * op "click": clicks the control best matching `target`: an exact name, then a name containing it,
  * then any visible text containing it. Returns the clicked element's name, or null.
  */
-function voxwmPage({ op, target, limit = 60 }) {
+function voxwmPage({ op, target, limit = 60, action }) {
   const SELECTOR = [
     "a[href]",
     "button",
@@ -127,20 +131,145 @@ function voxwmPage({ op, target, limit = 60 }) {
   };
   const controls = [...document.querySelectorAll(SELECTOR)].filter(shown);
 
-  if (op === "elements") {
-    const seen = new Set();
-    const lines = [];
-    for (const el of controls) {
-      if (!onScreen(el)) continue;
-      const name = names(el)[0]?.slice(0, 60);
-      const line = name && `${kind(el)}: ${name}`;
-      if (line && !seen.has(line)) {
-        seen.add(line);
-        lines.push(line);
-      }
-      if (lines.length >= limit) break;
+  const roleOf = (el) => {
+    const role = el.getAttribute("role");
+    if (role) return role;
+    if (el.tagName === "A") return "link";
+    if (el.tagName === "SELECT") return "combobox";
+    if (el.tagName === "TEXTAREA" || el.isContentEditable) return "textbox";
+    if (el.tagName === "SUMMARY") return "button";
+    if (el.tagName === "INPUT") {
+      if (["submit", "button", "reset", "image"].includes(el.type)) return "button";
+      if (["checkbox", "radio"].includes(el.type)) return el.type;
+      return el.type === "search" ? "searchbox" : "textbox";
     }
-    return lines;
+    return el.tagName.toLowerCase();
+  };
+  // Never a password's value.
+  const valueOf = (el) => {
+    if (el.tagName === "SELECT") return el.selectedOptions[0]?.text ?? "";
+    if (el.tagName === "TEXTAREA") return el.value;
+    const plain = ["text", "search", "email", "url", "tel", "number"];
+    return el.tagName === "INPUT" && plain.includes(el.type) ? el.value : "";
+  };
+
+  if (op === "elements") {
+    for (const old of document.querySelectorAll("[data-voxwm-ref]"))
+      old.removeAttribute("data-voxwm-ref");
+    const boxes = controls.map((el) => ({ el, box: el.getBoundingClientRect(), on: onScreen(el) }));
+    // Top to bottom, left to right within a row (items whose tops are within a few pixels).
+    const rows = [];
+    for (const item of boxes.filter((c) => c.on).sort((a, b) => a.box.top - b.box.top)) {
+      const row = rows.at(-1);
+      if (row && item.box.top - row[0].box.top < 12) row.push(item);
+      else rows.push([item]);
+    }
+    const ordered = [
+      ...rows.flatMap((row) => row.sort((a, b) => a.box.left - b.box.left)),
+      ...boxes.filter((c) => !c.on),
+    ];
+    const items = [];
+    for (const { el } of ordered) {
+      const name = (names(el)[0] ?? "").slice(0, 60);
+      const value = clean(valueOf(el)).slice(0, 60);
+      if (!name && !value) continue;
+      const ref = items.length + 1;
+      el.setAttribute("data-voxwm-ref", String(ref));
+      items.push({ ref, role: roleOf(el), name, value });
+      if (items.length >= limit) break;
+    }
+    return items;
+  }
+
+  const press = (el) => {
+    el.scrollIntoView({ block: "center", inline: "center" });
+    const box = el.getBoundingClientRect();
+    const at = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window,
+      clientX: box.left + box.width / 2,
+      clientY: box.top + box.height / 2,
+      button: 0,
+    };
+    el.dispatchEvent(new PointerEvent("pointerdown", { ...at, buttons: 1 }));
+    el.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1 }));
+    el.focus?.({ preventScroll: true });
+    el.dispatchEvent(new PointerEvent("pointerup", at));
+    el.dispatchEvent(new MouseEvent("mouseup", at));
+    el.click();
+  };
+
+  if (op === "act") {
+    const el = document.querySelector(`[data-voxwm-ref="${Number(action?.ref)}"]`);
+    if (!el || !el.isConnected || !shown(el)) return { ok: false, stale: true };
+    const fail = (error) => ({ ok: false, error });
+    switch (action.kind) {
+      case "click":
+        press(el);
+        return { ok: true };
+      case "focus":
+        el.focus();
+        return { ok: true };
+      case "fill": {
+        const proto =
+          el.tagName === "TEXTAREA"
+            ? HTMLTextAreaElement.prototype
+            : el.tagName === "INPUT"
+              ? HTMLInputElement.prototype
+              : null;
+        el.focus();
+        if (proto && !["checkbox", "radio", "button", "submit", "reset", "image"].includes(el.type)) {
+          // The native setter, so frameworks that track the value notice the change.
+          Object.getOwnPropertyDescriptor(proto, "value").set.call(el, action.text);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        } else if (el.isContentEditable) {
+          document.execCommand("selectAll");
+          document.execCommand("insertText", false, action.text);
+        } else return fail(`[${action.ref}] is not a text field`);
+        return { ok: true };
+      }
+      case "select": {
+        if (el.tagName !== "SELECT") return fail(`[${action.ref}] is not a select`);
+        const want = clean(action.option).toLowerCase();
+        const options = [...el.options];
+        const option =
+          options.find((o) => clean(o.text).toLowerCase() === want || o.value.toLowerCase() === want) ??
+          options.find(
+            (o) => clean(o.text).toLowerCase().includes(want) || o.value.toLowerCase().includes(want),
+          );
+        if (!option)
+          return fail(
+            `no option "${action.option}" in [${action.ref}]; it has ${options.map((o) => `"${clean(o.text)}"`).join(", ")}`,
+          );
+        el.value = option.value;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        return { ok: true };
+      }
+      case "scroll": {
+        const horizontal = action.direction === "left" || action.direction === "right";
+        const sign = action.direction === "up" || action.direction === "left" ? -1 : 1;
+        const options = horizontal
+          ? { left: sign * action.amount * 100 }
+          : { top: sign * action.amount * 100 };
+        const scrolls = (e) => {
+          const overflow = getComputedStyle(e)[horizontal ? "overflowX" : "overflowY"];
+          const room = horizontal ? e.scrollWidth > e.clientWidth : e.scrollHeight > e.clientHeight;
+          return room && /(auto|scroll)/.test(overflow);
+        };
+        let box = el;
+        while (box && box !== document.body && box !== document.documentElement && !scrolls(box))
+          box = box.parentElement;
+        if (box && box !== document.body && box !== document.documentElement) box.scrollBy(options);
+        else window.scrollBy(options);
+        return { ok: true };
+      }
+      default:
+        return fail(`unknown page action: ${action.kind}`);
+    }
   }
 
   if (op !== "click") throw new Error(`unknown page request: ${op}`);
@@ -165,23 +294,7 @@ function voxwmPage({ op, target, limit = 60 }) {
   }
   if (!found) return null;
 
-  found.scrollIntoView({ block: "center", inline: "center" });
-  const box = found.getBoundingClientRect();
-  const at = {
-    bubbles: true,
-    cancelable: true,
-    composed: true,
-    view: window,
-    clientX: box.left + box.width / 2,
-    clientY: box.top + box.height / 2,
-    button: 0,
-  };
-  found.dispatchEvent(new PointerEvent("pointerdown", { ...at, buttons: 1 }));
-  found.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1 }));
-  found.focus?.({ preventScroll: true });
-  found.dispatchEvent(new PointerEvent("pointerup", at));
-  found.dispatchEvent(new MouseEvent("mouseup", at));
-  found.click();
+  press(found);
   return names(found)[0] ?? kind(found);
 }
 
@@ -274,6 +387,7 @@ const OPS = {
   history: (args) => navigateHistory(args),
   pageElements: ({ limit }) => inActivePage({ op: "elements", limit }),
   pageClick: ({ target }) => inActivePage({ op: "click", target }),
+  pageAct: ({ action }) => inActivePage({ op: "act", action }),
   async search({ query }) {
     const current = await activeTab();
     if (BROWSER === "firefox") await api.search.search({ query, tabId: current?.id });

@@ -4,7 +4,15 @@
  * the browser you already use and never closes it.
  */
 import { type Browser, chromium, type Locator, type Page } from "playwright-core";
-import type { BrowserName, PageControl, TabSource } from "./types.ts";
+import {
+  type BrowserName,
+  formatPageElement,
+  type PageAction,
+  type PageControl,
+  type PageElement,
+  StaleRefError,
+  type TabSource,
+} from "./types.ts";
 
 const ROLES = [
   "button",
@@ -52,6 +60,126 @@ async function findElement(page: Page, target: string): Promise<Locator | undefi
   }
   return undefined;
 }
+
+/** The attribute that tags the elements of the latest view with their numbers. */
+export const REF_ATTRIBUTE = "data-voxwm-ref";
+
+/**
+ * Runs inside the page (serialized by Playwright, so it must be self-contained; the Firefox
+ * extension has its own copy in extension/background.js). Numbers the visible interactive
+ * elements, on-screen ones top to bottom first, and tags each with `data-voxwm-ref`.
+ */
+function tagElements({ limit, attribute }: { limit: number; attribute: string }): PageElement[] {
+  for (const old of document.querySelectorAll(`[${attribute}]`)) old.removeAttribute(attribute);
+  const roles = [
+    "button",
+    "link",
+    "tab",
+    "menuitem",
+    "checkbox",
+    "radio",
+    "option",
+    "switch",
+    "textbox",
+    "searchbox",
+    "combobox",
+  ];
+  const selector = [
+    "a[href]",
+    "button",
+    'input:not([type="hidden"])',
+    "textarea",
+    "select",
+    "summary",
+    '[contenteditable="true"]',
+    '[contenteditable=""]',
+    ...roles.map((role) => `[role="${role}"]`),
+  ].join(",");
+  const clean = (text: unknown) =>
+    String(text ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
+  const shown = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) return false;
+    const style = getComputedStyle(el);
+    return style.visibility !== "hidden" && style.display !== "none" && style.opacity !== "0";
+  };
+  const onScreen = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    return box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+  };
+  // biome-ignore lint/performance/useDomNodeTextContent: rendered text, not hidden nodes
+  const rendered = (el: HTMLElement | null | undefined) => el?.innerText ?? "";
+  const nameOf = (el: HTMLElement & HTMLInputElement) => {
+    const ids = el.getAttribute("aria-labelledby");
+    const labelled = ids
+      ?.split(/\s+/)
+      .map((id) => rendered(document.getElementById(id)))
+      .join(" ");
+    const candidates = [
+      labelled,
+      el.getAttribute("aria-label"),
+      ...(el.labels ? [...el.labels].map((label) => rendered(label)) : []),
+      rendered(el),
+      el.type === "submit" || el.type === "button" ? el.value : "",
+      el.placeholder,
+      el.getAttribute("title"),
+      el.querySelector("img[alt]")?.getAttribute("alt"),
+    ];
+    return candidates.map(clean).find(Boolean) ?? "";
+  };
+  const roleOf = (el: HTMLElement & HTMLInputElement) => {
+    const role = el.getAttribute("role");
+    if (role) return role;
+    if (el.tagName === "A") return "link";
+    if (el.tagName === "SELECT") return "combobox";
+    if (el.tagName === "TEXTAREA" || el.isContentEditable) return "textbox";
+    if (el.tagName === "SUMMARY") return "button";
+    if (el.tagName === "INPUT") {
+      if (["submit", "button", "reset", "image"].includes(el.type)) return "button";
+      if (["checkbox", "radio"].includes(el.type)) return el.type;
+      return el.type === "search" ? "searchbox" : "textbox";
+    }
+    return el.tagName.toLowerCase();
+  };
+  const fieldValue = (el: HTMLElement & HTMLInputElement) => {
+    if (el.tagName === "SELECT")
+      return (el as unknown as HTMLSelectElement).selectedOptions[0]?.text ?? "";
+    if (el.tagName === "TEXTAREA") return el.value;
+    // never a password's
+    const plain = ["text", "search", "email", "url", "tel", "number"];
+    return el.tagName === "INPUT" && plain.includes(el.type) ? el.value : "";
+  };
+  const items = [...document.querySelectorAll<HTMLElement & HTMLInputElement>(selector)]
+    .filter(shown)
+    .map((el) => ({ el, top: el.getBoundingClientRect(), visible: onScreen(el) }));
+  // Top to bottom, left to right within a row (items whose tops are within a few pixels).
+  const rows: (typeof items)[] = [];
+  for (const item of items.filter((i) => i.visible).sort((a, b) => a.top.top - b.top.top)) {
+    const row = rows.at(-1);
+    if (row?.[0] && item.top.top - row[0].top.top < 12) row.push(item);
+    else rows.push([item]);
+  }
+  const ordered = [
+    ...rows.flatMap((row) => row.sort((a, b) => a.top.left - b.top.left)),
+    ...items.filter((i) => !i.visible),
+  ];
+  const out: PageElement[] = [];
+  for (const { el } of ordered) {
+    const name = nameOf(el).slice(0, 60);
+    const value = clean(fieldValue(el)).slice(0, 60);
+    if (!name && !value) continue;
+    const ref = out.length + 1;
+    el.setAttribute(attribute, String(ref));
+    out.push({ ref, role: roleOf(el), name, value });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** How much of the page one wheel click moves. */
+const PIXELS_PER_CLICK = 100;
 
 export class ChromiumPageControl implements PageControl {
   readonly #url: string;
@@ -108,43 +236,96 @@ export class ChromiumPageControl implements PageControl {
     return true;
   }
 
-  async elements(_browser: BrowserName, signal: AbortSignal): Promise<readonly string[]> {
+  async elements(
+    _browser: BrowserName,
+    signal: AbortSignal,
+    limit = 60,
+  ): Promise<readonly string[]> {
     const page = await this.#activePage(signal);
     if (!page) return [];
-    return page
-      .locator(
-        'a[href], button, input:not([type="hidden"]), textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"]',
-      )
-      .evaluateAll((elements) => {
-        const seen = new Set<string>();
-        const out: string[] = [];
-        for (const el of elements) {
-          const box = el.getBoundingClientRect();
-          const onScreen =
-            box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < window.innerHeight;
-          if (!onScreen) continue;
-          const input = el as HTMLInputElement;
-          const name = (
-            el.getAttribute("aria-label") ||
-            // biome-ignore lint/performance/useDomNodeTextContent: rendered text, not hidden nodes
-            (el as HTMLElement).innerText ||
-            input.placeholder ||
-            el.getAttribute("title") ||
-            ""
-          )
-            .replace(/\s+/g, " ")
-            .trim()
-            .slice(0, 60);
-          const kind =
-            el.getAttribute("role") || (el.tagName === "A" ? "link" : el.tagName.toLowerCase());
-          const line = `${kind}: ${name}`;
-          if (name && !seen.has(line)) {
-            seen.add(line);
-            out.push(line);
-          }
-          if (out.length >= 60) break;
-        }
-        return out;
-      });
+    const items = await page.evaluate(tagElements, { limit, attribute: REF_ATTRIBUTE });
+    return items.map(formatPageElement);
   }
+
+  async act(_browser: BrowserName, action: PageAction, signal: AbortSignal): Promise<void> {
+    const page = await this.#activePage(signal);
+    if (!page) throw new Error("no controllable page is in front");
+    const element = page.locator(`[${REF_ATTRIBUTE}="${action.ref}"]`).first();
+    if ((await element.count()) === 0) throw new StaleRefError(action.ref);
+    signal.throwIfAborted();
+    const timeout = 3_000;
+    switch (action.kind) {
+      case "click":
+        await element.click({ timeout });
+        return;
+      case "focus":
+        await element.focus({ timeout });
+        return;
+      case "fill":
+        await element.fill(action.text, { timeout }).catch((error) => {
+          throw new Error(`[${action.ref}] is not a text field (${firstLine(error)})`);
+        });
+        await element.focus({ timeout });
+        return;
+      case "select": {
+        const options = await element
+          .evaluate((el) =>
+            el instanceof HTMLSelectElement
+              ? [...el.options].map((o) => ({ value: o.value, text: o.text.trim() }))
+              : undefined,
+          )
+          .catch(() => undefined);
+        if (!options) throw new Error(`[${action.ref}] is not a select`);
+        const wanted = pickOption(options, action.option);
+        if (!wanted)
+          throw new Error(
+            `no option "${action.option}" in [${action.ref}]; it has ${options.map((o) => `"${o.text}"`).join(", ")}`,
+          );
+        await element.selectOption({ value: wanted.value }, { timeout });
+        return;
+      }
+      case "scroll": {
+        const sign = action.direction === "up" || action.direction === "left" ? -1 : 1;
+        const distance = sign * action.amount * PIXELS_PER_CLICK;
+        const horizontal = action.direction === "left" || action.direction === "right";
+        await element.evaluate(scrollAround, { distance, horizontal });
+        return;
+      }
+    }
+  }
+}
+
+const firstLine = (error: unknown) => String((error as Error)?.message ?? error).split("\n")[0];
+
+/** An option of a select by exact, then partial, text or value (case-insensitive). */
+export function pickOption<T extends { value: string; text: string }>(
+  options: readonly T[],
+  wanted: string,
+): T | undefined {
+  const want = wanted.trim().toLowerCase();
+  const same = (o: T) => o.text.toLowerCase() === want || o.value.toLowerCase() === want;
+  return (
+    options.find(same) ??
+    options.find((o) => o.text.toLowerCase().includes(want) || o.value.toLowerCase().includes(want))
+  );
+}
+
+/** Runs in the page: scrolls `el` if it scrolls, else its nearest scrollable ancestor, else the page. */
+function scrollAround(
+  el: Element,
+  { distance, horizontal }: { distance: number; horizontal: boolean },
+) {
+  const scrolls = (e: Element) => {
+    const style = getComputedStyle(e);
+    const overflow = horizontal ? style.overflowX : style.overflowY;
+    const room = horizontal ? e.scrollWidth > e.clientWidth : e.scrollHeight > e.clientHeight;
+    return room && /(auto|scroll)/.test(overflow);
+  };
+  let box: Element | null = el;
+  while (box && box !== document.body && box !== document.documentElement && !scrolls(box))
+    box = box.parentElement;
+  const target = box && box !== document.body && box !== document.documentElement ? box : null;
+  const options = horizontal ? { left: distance } : { top: distance };
+  if (target) target.scrollBy(options);
+  else window.scrollBy(options);
 }

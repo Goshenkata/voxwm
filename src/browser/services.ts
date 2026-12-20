@@ -7,7 +7,13 @@ import { NativeTabSource, NO_TABS } from "./bridge.ts";
 import { ExtensionPageControl, RoutedPageControl } from "./extension-page.ts";
 import { ChainTabMatcher, EmbeddingTabMatcher, FuzzyTabMatcher } from "./match.ts";
 import { ChromiumPageControl } from "./page.ts";
-import { type BrowserServices, NO_PAGE, type PageControl, type TabMatcher } from "./types.ts";
+import {
+  type BrowserServices,
+  describePageAction,
+  NO_PAGE,
+  type PageControl,
+  type TabMatcher,
+} from "./types.ts";
 
 export function createBrowserServices(config: Config): BrowserServices {
   const settings = config.browser;
@@ -61,7 +67,10 @@ export function dryRunBrowser(real: BrowserServices, log: (line: string) => void
     },
     page: {
       handles: (browser) => real.page.handles(browser),
-      elements: (browser, signal) => real.page.elements(browser, signal),
+      elements: (browser, signal, limit) => real.page.elements(browser, signal, limit),
+      act: async (browser, action) => {
+        log(`page: ${browser} ${describePageAction(action)}`);
+      },
       click: async (browser, target) => {
         log(`page: ${browser} click "${target}"`);
         return true;

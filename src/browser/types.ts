@@ -54,14 +54,75 @@ export interface ExtensionChannel {
   request(browser: BrowserName, op: string, args: object, signal: AbortSignal): Promise<unknown>;
 }
 
-/** Control of the page in a browser's focused window (clicks by element name). */
+/** An interactive element of the focused page, numbered for the duration of one view. */
+export interface PageElement {
+  readonly ref: number;
+  /** "button", "link", "textbox", "checkbox", "combobox"… */
+  readonly role: string;
+  readonly name: string;
+  /** Current value of a field, a select's chosen option. Never a password's. */
+  readonly value?: string | undefined;
+}
+
+/** '[12] button "Play"' or '[14] textbox "Search" = "jazz"': one line of the planner's view. */
+export function formatPageElement({ ref, role, name, value }: PageElement): string {
+  const quoted = (text: string) => `"${text.replaceAll('"', "'")}"`;
+  return `[${ref}] ${role} ${quoted(name)}${value ? ` = ${quoted(value)}` : ""}`;
+}
+
+/** What a ref-based page action does to its element. */
+export type PageAction =
+  | { readonly kind: "click"; readonly ref: number }
+  | { readonly kind: "focus"; readonly ref: number }
+  /** Replaces a text field's content, leaving it focused. */
+  | { readonly kind: "fill"; readonly ref: number; readonly text: string }
+  /** Picks an option of a select by its text or value. */
+  | { readonly kind: "select"; readonly ref: number; readonly option: string }
+  /** Scrolls the element, or the nearest scrollable box around it. `amount` is in wheel clicks. */
+  | {
+      readonly kind: "scroll";
+      readonly ref: number;
+      readonly direction: "left" | "right" | "up" | "down";
+      readonly amount: number;
+    };
+
+export function describePageAction(action: PageAction): string {
+  const at = `[${action.ref}]`;
+  switch (action.kind) {
+    case "click":
+      return `click ${at}`;
+    case "focus":
+      return `focus ${at}`;
+    case "fill":
+      return `type into ${at} "${action.text}"`;
+    case "select":
+      return `select "${action.option}" in ${at}`;
+    case "scroll":
+      return `scroll ${action.direction} ${action.amount} at ${at}`;
+  }
+}
+
+/** The ref no longer names an element: the page changed since the view it came from. */
+export class StaleRefError extends Error {
+  constructor(ref: number) {
+    super(`page element [${ref}] is gone or the page changed; look at the page again`);
+    this.name = "StaleRefError";
+  }
+}
+
+/** Control of the page in a browser's focused window (by element number or by name). */
 export interface PageControl {
   /** True if pages in this browser can be controlled. */
   handles(browser: BrowserName): boolean;
   /** Clicks the element best matching `target`; resolves false if none matches. */
   click(browser: BrowserName, target: string, signal: AbortSignal): Promise<boolean>;
-  /** Names of the visible links, buttons and fields, for the planner. */
-  elements(browser: BrowserName, signal: AbortSignal): Promise<readonly string[]>;
+  /**
+   * The page's interactive elements as numbered view lines (see formatPageElement), on-screen
+   * ones first. This starts a new view: refs of the previous view stop being valid.
+   */
+  elements(browser: BrowserName, signal: AbortSignal, limit?: number): Promise<readonly string[]>;
+  /** Acts on an element of the latest view; rejects with StaleRefError or a plain reason. */
+  act(browser: BrowserName, action: PageAction, signal: AbortSignal): Promise<void>;
 }
 
 /** The window-manager class of each browser, as i3 and Sway report it. */
@@ -94,4 +155,7 @@ export const NO_PAGE: PageControl = {
   handles: () => false,
   click: async () => false,
   elements: async () => [],
+  act: async () => {
+    throw new Error("no page control for this browser");
+  },
 };

@@ -10,6 +10,14 @@ import { CANONICAL_COMBO_PATTERN, parseCombo } from "./keys.ts";
 
 const Direction = z.enum(DIRECTIONS);
 
+/** A number from the "[12] button ..." lines of the page view. */
+const PageRef = z
+  .number()
+  .int()
+  .min(1)
+  .max(999)
+  .describe('number of a page element from the view, e.g. 12 for "[12] button"');
+
 const WorkspaceRef = z
   .union([z.number().int().min(0).max(99), z.string().min(1).max(40)])
   .describe("workspace number, or its name");
@@ -187,33 +195,55 @@ export const Key = z
       .min(1)
       .max(6)
       .describe('key combos pressed in order, e.g. ["ctrl+t"] or ["ctrl+l", "ctrl+c"]'),
+    ref: PageRef.optional().describe("a page element to focus first, then press the keys on it"),
   })
-  .describe("Press keys or shortcuts in the focused window.");
+  .describe("Press keys or shortcuts in the focused window, or on a page element.");
 
 export const TypeText = z
   .object({
     action: z.literal("type"),
     text: z.string().min(1).max(500),
     submit: z.boolean().optional().describe("press Enter afterwards"),
+    ref: PageRef.optional().describe("a text field of the page: replaces its content"),
   })
-  .describe("Type text into the focused window.");
+  .describe("Type text into the focused window, or into a page field.");
 
 export const Scroll = z
   .object({
     action: z.literal("scroll"),
     direction: Direction,
     amount: z.number().int().min(1).max(30).optional().describe("wheel clicks, default 5"),
+    ref: PageRef.optional().describe("scroll this page element's box instead of the pointer's"),
   })
-  .describe("Scroll the window under the pointer.");
+  .describe("Scroll the window under the pointer, or a page element.");
 
 export const Click = z
   .object({
     action: z.literal("click"),
-    target: z.string().min(1).max(120).describe("visible text or a short description of it"),
+    target: z
+      .string()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe("visible text or a short description of it"),
+    ref: PageRef.optional().describe(
+      "a page element, by its number in the view; use it when listed",
+    ),
     button: z.enum(MOUSE_BUTTONS).optional(),
     double: z.boolean().optional(),
   })
-  .describe("Click something visible on screen, found by looking at a screenshot.");
+  .refine((s) => s.target !== undefined || s.ref !== undefined, "give target or ref")
+  .describe(
+    "Click a page element by its number, or something visible on screen found by looking at a screenshot.",
+  );
+
+export const SelectOption = z
+  .object({
+    action: z.literal("select"),
+    ref: PageRef,
+    option: z.string().min(1).max(120).describe("text or value of the option to choose"),
+  })
+  .describe("Choose an option in a page's select (dropdown) by the select's number.");
 
 export const Wait = z
   .object({ action: z.literal("wait"), ms: z.number().int().min(50).max(5000) })
@@ -233,6 +263,7 @@ export const StepSchema = z.discriminatedUnion("action", [
   TypeText,
   Scroll,
   Click,
+  SelectOption,
   Wait,
   ShowWindows,
   SwitchTab,

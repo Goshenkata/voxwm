@@ -10,7 +10,14 @@ import {
   normalizeUrl,
   pickBrowser,
 } from "../browser/actions.ts";
-import { type BrowserServices, browserOfApp, type HistoryDirection } from "../browser/types.ts";
+import {
+  type BrowserName,
+  type BrowserServices,
+  browserOfApp,
+  type HistoryDirection,
+  type PageAction,
+  StaleRefError,
+} from "../browser/types.ts";
 import { CancelledError } from "../core/types.ts";
 import type { Desktop, WindowInfo } from "../desktop/types.ts";
 import { onWindow, wmCommands } from "../desktop/wm-commands.ts";
@@ -108,6 +115,20 @@ async function targetId(query: string | undefined, c: ActionContext): Promise<nu
   });
   if (!window) throw new Error(`no open window matches "${query}"`);
   return window.id;
+}
+
+/** The browser in front, if its page can be controlled; page elements by number need it. */
+async function pageBrowser(c: ActionContext): Promise<BrowserName> {
+  const focused = (await c.snapshot()).focused;
+  const browser = focused && browserOfApp(focused.app);
+  if (!browser || !c.browser.page.handles(browser))
+    throw new Error("page elements can only be used while a controllable browser page is in front");
+  return browser;
+}
+
+/** Acts on a numbered page element of the focused browser. */
+async function actOnPage(c: ActionContext, action: PageAction): Promise<void> {
+  await c.browser.page.act(await pageBrowser(c), action, c.signal);
 }
 
 const windowLabel = (query: string | undefined) => query ?? "window";
@@ -250,7 +271,7 @@ export const actionHandlers: ActionHandlers = {
   },
 
   key: {
-    describe: (s) => `press ${s.combos.join(" ")}`,
+    describe: (s) => `press ${s.combos.join(" ")}${s.ref === undefined ? "" : ` on [${s.ref}]`}`,
     risk: (s, context) => {
       const combos = parsed(s.combos);
       if (
@@ -262,45 +283,78 @@ export const actionHandlers: ActionHandlers = {
         return "confirm";
       return "safe";
     },
-    run: (s, c) => c.desktop.keyboard.press(parsed(s.combos), c.signal),
+    run: async (s, c) => {
+      const combos = parsed(s.combos);
+      if (s.ref !== undefined) await actOnPage(c, { kind: "focus", ref: s.ref });
+      await c.desktop.keyboard.press(combos, c.signal);
+    },
   },
 
   type: {
     describe: (s) =>
-      `type "${s.text.length > 40 ? `${s.text.slice(0, 40)}…` : s.text}"${s.submit ? " + Enter" : ""}`,
+      `type "${s.text.length > 40 ? `${s.text.slice(0, 40)}…` : s.text}"${s.ref === undefined ? "" : ` into [${s.ref}]`}${s.submit ? " + Enter" : ""}`,
     risk: (s, context) =>
       s.submit && (context.origin === "planner" || inTerminal(context)) ? "confirm" : "safe",
     run: async (s, c) => {
-      await c.desktop.keyboard.type(s.text, c.signal);
+      if (s.ref !== undefined) await actOnPage(c, { kind: "fill", ref: s.ref, text: s.text });
+      else await c.desktop.keyboard.type(s.text, c.signal);
       if (s.submit) await c.desktop.keyboard.press([{ modifiers: [], key: "Return" }], c.signal);
     },
   },
 
   scroll: {
-    describe: (s) => `scroll ${s.direction}`,
+    describe: (s) => `scroll ${s.direction}${s.ref === undefined ? "" : ` in [${s.ref}]`}`,
     risk: safe,
-    run: (s, c) => c.desktop.pointer.scroll(s.direction, s.amount ?? 5, c.signal),
+    run: (s, c) =>
+      s.ref === undefined
+        ? c.desktop.pointer.scroll(s.direction, s.amount ?? 5, c.signal)
+        : actOnPage(c, {
+            kind: "scroll",
+            ref: s.ref,
+            direction: s.direction,
+            amount: s.amount ?? 5,
+          }),
   },
 
   click: {
-    describe: (s) => `${s.double ? "double-click" : "click"} ${s.target}`,
+    describe: (s) =>
+      `${s.double ? "double-click" : "click"} ${s.ref === undefined ? s.target : `[${s.ref}]`}`,
     risk: (_s, context) => (context.origin === "planner" ? "confirm" : "safe"),
     gatesItself: true,
     run: async (s, c) => {
       const focused = (await c.snapshot()).focused;
       const browser = focused && browserOfApp(focused.app);
-      if (browser && c.browser.page.handles(browser) && !s.double && !s.button) {
-        // Page control: find the element by its name, no screenshot needed.
-        await c.gate(`click "${s.target}"?`);
-        if (await c.browser.page.click(browser, s.target, c.signal)) return;
+      const pageReady = browser && c.browser.page.handles(browser);
+      if (s.ref !== undefined) {
+        // A numbered element of the page view. A stale number falls back to the name, if given.
+        if (!pageReady) throw new Error("page elements need a controllable browser page in front");
+        await c.gate(`click [${s.ref}]?`);
+        try {
+          await c.browser.page.act(browser, { kind: "click", ref: s.ref }, c.signal);
+          return;
+        } catch (error) {
+          if (!(error instanceof StaleRefError) || s.target === undefined) throw error;
+        }
       }
-      const point = await c.locator.locate(s.target, c.signal);
-      if (!point) throw new Error(`couldn't find "${s.target}" on screen`);
+      const target = s.target ?? "";
+      if (pageReady && !s.double && !s.button) {
+        // Page control: find the element by its name, no screenshot needed.
+        if (s.ref === undefined) await c.gate(`click "${target}"?`);
+        if (await c.browser.page.click(browser, target, c.signal)) return;
+      }
+      const point = await c.locator.locate(target, c.signal);
+      if (!point) throw new Error(`couldn't find "${target}" on screen`);
       // Move first, so the user sees where the click would land before confirming it.
       await c.desktop.pointer.moveTo(point, c.signal);
-      await c.gate(`click ${s.target} here?`);
+      await c.gate(`click ${target} here?`);
       await c.desktop.pointer.click(s.button ?? "left", s.double ? 2 : 1, c.signal);
     },
+  },
+
+  select: {
+    describe: (s) => `select "${s.option}" in [${s.ref}]`,
+    risk: safe,
+    run: (s, c) => actOnPage(c, { kind: "select", ref: s.ref, option: s.option }),
   },
 
   show_windows: {

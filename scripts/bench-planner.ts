@@ -129,7 +129,7 @@ const CASES: [string, Check][] = [
   ],
   [
     "click the sign in button",
-    (s) => s.length === 1 && s[0]?.action === "click" && /sign in/i.test(s[0].target),
+    (s) => s.length === 1 && s[0]?.action === "click" && /sign in/i.test(s[0].target ?? ""),
   ],
   ["what's the weather like", (s) => s.length === 0],
   ["tell me a joke", (s) => s.length === 0],
