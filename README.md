@@ -40,7 +40,7 @@ Any window phrase can name an open window by app or title; without one it acts o
 | Overview | "what's open" (notification listing every workspace), also `voxwm windows` |
 | Keys | "press control shift T", "press ctrl l then ctrl c", "page down", "scroll down 3" |
 | Typing | "type hello world", "type ls and press enter" |
-| Shortcuts | new / close / reopen / next / previous tab, new window, reload, go back / forward, address bar, find, copy, cut, paste, select all, undo, redo, save, zoom in / out / reset, top, bottom, enter, escape ([src/intent/shortcuts.ts](src/intent/shortcuts.ts)) |
+| Shortcuts | new / close / reopen / next / previous tab, new window, reload, address bar, find, copy, cut, paste, select all, undo, redo, save, zoom in / out / reset, top, bottom, enter, escape ([src/intent/shortcuts.ts](src/intent/shortcuts.ts)) |
 | Your own | `macros` in the settings |
 
 ### Browsers (Firefox and Chromium, with the extension installed)
@@ -52,6 +52,7 @@ Any window phrase can name an open window by app or title; without one it acts o
 | Closing | "close the youtube tab" (only an exact or near-exact name, never a guess by meaning) |
 | Addresses | "open github.com" (new tab), "go to archlinux dot org" (this tab) |
 | Search | "search for arch linux wiki" (the browser's default search engine) |
+| History | "go back", "go forward", "go back 2 pages", "go forward in history", "go back in firefox" (uses the browser extension when a connected browser is focused or named; falls back to `Alt+Left` / `Alt+Right` in other apps or when the extension isn't connected) |
 | Clicks | "click English", "click the sign in button", "click the search box" (found by name on the page, no screenshot) |
 
 A tab name is matched as text first (Fuse.js), then by meaning with EmbeddingGemma through Ollama,
@@ -244,6 +245,10 @@ Firefox add-on has access to all sites, which page clicks need:
 ```bash
 sudo install -Dm644 ~/.local/share/voxwm/extension/voxwm-firefox.xpi "/usr/lib/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/voxwm@voxwm.local.xpi"
 ```
+
+After updating voxwm with new extension features (such as history navigation), re-run
+`voxwm browser install`, reload the extension in Chromium (or restart Chromium), and re-run the
+`sudo install` command above + restart Firefox.
 
 Page clicks need Chromium's debugging port (`browser.cdp_url`), which voxwm reaches with
 Playwright. **That port works with your normal profile, so while Chromium runs, any program on this
