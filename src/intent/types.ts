@@ -2,6 +2,7 @@ import type { Plan } from "../actions/schema.ts";
 import type { AppCatalog } from "../apps/catalog.ts";
 import type { BrowserServices } from "../browser/types.ts";
 import type { WindowInfo, WorkspaceInfo } from "../desktop/types.ts";
+import type { EditorServices } from "../integrations/vscode.ts";
 import type { SessionServices } from "../sessions/types.ts";
 
 /** Commands about voxwm itself rather than the desktop. "resume" continues an unfinished request. */
@@ -33,6 +34,8 @@ export interface ResolveContext {
   readonly apps: AppCatalog;
   readonly browser: BrowserServices;
   readonly sessions: SessionServices;
+  /** VS Code, when the integration is on. */
+  readonly editors?: EditorServices;
   readonly signal: AbortSignal;
   /** Steps already done for this request, when the planner is asked to continue it. */
   readonly history?: readonly string[];

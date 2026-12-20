@@ -159,6 +159,40 @@ export const ConfigSchema = z.object({
         })
         .strict()
         .prefault({}),
+      /** VS Code through the companion extension (`voxwm vscode install`). */
+      vscode: z
+        .object({
+          enabled: z.boolean().default(true),
+          /** Glob of the extension's sockets, one per window; environment variables expand. */
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: expanded later, like a shell would
+          sockets: z.string().default("${XDG_RUNTIME_DIR}/voxwm-vscode-*.sock"),
+          /** Window app ids that are VS Code (or a fork). */
+          apps: z
+            .array(z.string().min(1))
+            .default(["com.microsoft.VSCode", "code-oss", "code", "vscodium"]),
+          /** Open editors listed under a window in the planner's view. */
+          editors_in_view: z.number().int().min(0).default(8),
+          /** Fuse.js threshold for spoken file names: 0 exact … 1 anything. */
+          fuzzy_threshold: z.number().min(0).max(1).default(0.35),
+          /** The Claude Code panel's own dictation (Ctrl+D in its page). */
+          claude_voice: z
+            .object({
+              /** off | chat_tab (the panel is the active editor tab) | always (focus it on speech). */
+              mode: z.enum(["off", "chat_tab", "always"]).default("chat_tab"),
+              /** Command that focuses the chat's input first. */
+              focus_command: z.string().min(1).default("claude-vscode.focus"),
+              /** Parts of the chat webview's view type that identify it. */
+              view_types: z.array(z.string().min(1)).default(["claudeVSCodePanel"]),
+              toggle: Combo.default("ctrl+d"),
+              after: z.array(Combo).default(["Return"]),
+              cancel: z.array(Combo).default(["Escape"]),
+              focus_delay_ms: z.number().int().min(0).default(300),
+            })
+            .strict()
+            .prefault({}),
+        })
+        .strict()
+        .prefault({}),
       /** Open agent sessions and conversations (Claude Code, Claude Desktop, and future providers). */
       sessions: z
         .object({

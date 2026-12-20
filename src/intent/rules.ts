@@ -13,6 +13,7 @@ import {
 } from "../browser/types.ts";
 import type { Direction } from "../core/types.ts";
 import type { WindowInfo } from "../desktop/types.ts";
+import { cleanFileQuery } from "../integrations/vscode.ts";
 import { normalizeText, parseNumber } from "./normalize.ts";
 import { SHORTCUTS } from "./shortcuts.ts";
 import type { ControlCommand, Intent, ResolveContext, Resolver, Utterance } from "./types.ts";
@@ -354,6 +355,77 @@ const SESSION_RULES: readonly Rule[] = [
   },
 ];
 
+/** A line number: digits of any length, or a small spoken number. */
+const lineNumber = (word: string): number | undefined =>
+  /^\d{1,7}$/.test(word) ? Number(word) : parseNumber(word);
+
+/** The file words of "open the rounds dot ts file at line 12": no verb, no line, no filler. */
+function fileWords(raw: string): { file: string; line?: number } {
+  const text = raw
+    .trim()
+    .replace(/[.!?,]+$/, "")
+    .replace(
+      /^(?:\W*(?:please|can you|could you)\s+)*(?:open|show|go to|switch to|jump to|bring up|find|edit)\s+/i,
+      "",
+    );
+  const at = /\s+(?:at |on |to )?line (\S+)$/i.exec(text);
+  const line = at?.[1] ? lineNumber(at[1].toLowerCase()) : undefined;
+  const file = (at ? text.slice(0, at.index) : text)
+    .replace(/^(?:the |my )/i, "")
+    .replace(/^file /i, "");
+  return { file: file.replace(/\s+file$/i, "").trim(), ...(line !== undefined ? { line } : {}) };
+}
+
+/** Only in a VS Code window, and only for what the workspace has: other "open …" go on. */
+const EDITOR_RULES: readonly Rule[] = [
+  {
+    id: "editor-line",
+    pattern: /^(?:go to|jump to|goto|scroll to) line (\w+)$/,
+    build: async (m, u, ctx) => {
+      const line = lineNumber(m[1] ?? "");
+      const { focused } = await ctx.snapshot();
+      if (line === undefined || line < 1 || !ctx.editors?.handles(focused)) return undefined;
+      return plan(u, { action: "go_to_line", line });
+    },
+  },
+  {
+    id: "editor-symbol",
+    pattern:
+      /^(?:go to|jump to|open|show|find) (?:the )?(?:function|method|class|symbol|definition of|variable|type|interface) (.+)$/,
+    build: async (m, u, ctx) => {
+      const { focused } = await ctx.snapshot();
+      const symbol = (
+        rawAfter(
+          u.raw,
+          /\b(?:function|method|class|symbol|definition of|variable|type|interface)\b[\s,:]*/i,
+        ) ||
+        m[1] ||
+        ""
+      )
+        .replace(/[.!?,]+$/, "")
+        .trim();
+      if (!symbol || !ctx.editors?.handles(focused)) return undefined;
+      return plan(u, { action: "go_to_symbol", symbol });
+    },
+  },
+  {
+    id: "editor-file",
+    pattern: /^(?:open|show|go to|switch to|jump to|bring up|edit) (?:the |my )?(?:file )?.+$/,
+    build: async (_m, u, ctx) => {
+      const { focused, windows } = await ctx.snapshot();
+      if (!ctx.editors?.handles(focused)) return undefined;
+      const words = fileWords(u.raw);
+      const file = cleanFileQuery(words.file);
+      const { line } = words;
+      if (!file) return undefined;
+      const known = await ctx.editors.hasFile(file, { windows, focused, signal: ctx.signal });
+      return known
+        ? plan(u, { action: "open_file", file, ...(line !== undefined ? { line } : {}) })
+        : undefined;
+    },
+  },
+];
+
 const DIRECTION = "(left|right|up|down)";
 /** An optional window name before a direction: "move (firefox )(to the )left". */
 const TARGET_THEN = "(?:(.+?) )??";
@@ -494,6 +566,8 @@ export const BUILTIN_RULES: readonly Rule[] = [
       build: (_m, u) => plan(u, { action: "key", combos: [...combos] }),
     }),
   ),
+  // Before the browser's: "open rounds.ts" looks like a web address (.ts is a country domain).
+  ...EDITOR_RULES,
   ...BROWSER_RULES,
   ...MEDIA_RULES,
   ...SESSION_RULES,

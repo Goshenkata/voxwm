@@ -15,6 +15,7 @@ import { errorMessage, isAbortLike } from "../core/types.ts";
 import type { Desktop } from "../desktop/types.ts";
 import type { VoiceTargets } from "../integrations/dictation.ts";
 import type { DesktopView } from "../integrations/view.ts";
+import type { EditorServices } from "../integrations/vscode.ts";
 import { isNoise, toUtterance } from "../intent/normalize.ts";
 import { type IntentRouter, lazySnapshot } from "../intent/router.ts";
 import { matchControl } from "../intent/rules.ts";
@@ -43,6 +44,7 @@ export interface DaemonDeps {
   readonly apps: AppCatalog;
   readonly browser: BrowserServices;
   readonly sessions: SessionServices;
+  readonly editors?: EditorServices;
   /** What the planner sees; looked at again before each later round of a multi-step request. */
   readonly view?: Pick<DesktopView, "describe">;
   readonly notifier: Notifier;
@@ -357,13 +359,20 @@ export class VoxDaemon implements ControlTarget {
   async #runCommand(utterance: Utterance): Promise<string> {
     const job = new AbortController();
     this.#job = job;
-    const { config, desktop, router, apps, browser, sessions, view, log } = this.#deps;
+    const { config, desktop, router, apps, browser, sessions, editors, view, log } = this.#deps;
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
     try {
       this.#setStatus("thinking", utterance.text);
       const snapshot = lazySnapshot(desktop.wm, job.signal);
-      const context = { snapshot, apps, browser, sessions, signal: job.signal };
+      const context = {
+        snapshot,
+        apps,
+        browser,
+        sessions,
+        ...(editors ? { editors } : {}),
+        signal: job.signal,
+      };
       const intent = await router.resolve(utterance, context);
       const resolveMs = elapsed();
       let request = utterance;
@@ -395,6 +404,7 @@ export class VoxDaemon implements ControlTarget {
           apps,
           browser,
           sessions,
+          ...(editors ? { editors } : {}),
           router,
           executor: this.#executor,
           ...(view ? { view } : {}),

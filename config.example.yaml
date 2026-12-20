@@ -77,6 +77,25 @@ integrations:
     sockets: ${XDG_RUNTIME_DIR}/kitty-*
     output_lines: 10        # last lines of output under the focused terminal
     other_output_lines: 3   # … and under the other terminals
+  vscode:
+    # VS Code through the companion extension: `voxwm vscode install`, then restart VS Code.
+    # Each window listens on its own private socket; voxwm lists its folder and open editors,
+    # opens files by spoken name ("open rounds dot ts", "go to line 120") and jumps to symbols.
+    enabled: true
+    sockets: ${XDG_RUNTIME_DIR}/voxwm-vscode-*.sock
+    apps: [com.microsoft.VSCode, code-oss, code, vscodium]
+    editors_in_view: 8      # open editors listed under a window
+    fuzzy_threshold: 0.35   # file name matching: 0 exact … 1 anything
+    claude_voice:
+      # The Claude Code panel's own dictation (Ctrl+D in its page). voxwm focuses the chat input
+      # first, since Ctrl+D in an editor would select the next match.
+      mode: chat_tab        # off | chat_tab (the panel is the active editor tab) | always
+      focus_command: claude-vscode.focus
+      view_types: [claudeVSCodePanel]
+      toggle: ctrl+d
+      after: [Return]       # in case the panel only fills in the box
+      cancel: [Escape]
+      focus_delay_ms: 300
   sessions:
     # Open agent sessions and conversations (listed under their windows, switchable by voice).
     enabled: true

@@ -33,6 +33,13 @@ import {
   type KittyTerminalHelper,
 } from "../integrations/kitty.ts";
 import { DesktopView } from "../integrations/view.ts";
+import {
+  type EditorServices,
+  NO_EDITORS,
+  SocketVsCodeBridge,
+  VsCodeEditors,
+  VsCodeIntegration,
+} from "../integrations/vscode.ts";
 import { OllamaPlanner } from "../intent/planner.ts";
 import { IntentRouter } from "../intent/router.ts";
 import { BUILTIN_RULES, macroRules, RuleResolver } from "../intent/rules.ts";
@@ -225,9 +232,30 @@ export async function createCommandParts(
       ]
     : [];
   const sessions = createSessionServices(config, kittyHelper);
+  const vs = config.integrations.vscode;
+  const vscodeBridge = vs.enabled ? new SocketVsCodeBridge(vs.sockets) : undefined;
+  const editors: EditorServices = vscodeBridge
+    ? new VsCodeEditors(vscodeBridge, { apps: vs.apps, fuzzyThreshold: vs.fuzzy_threshold })
+    : NO_EDITORS;
+  const vscode = vscodeBridge
+    ? new VsCodeIntegration(vscodeBridge, {
+        apps: vs.apps,
+        view: { editors: vs.editors_in_view, titleLength: 60 },
+        claudeVoice: {
+          mode: vs.claude_voice.mode,
+          focusCommand: vs.claude_voice.focus_command,
+          viewTypes: vs.claude_voice.view_types,
+          toggle: parseCombo(vs.claude_voice.toggle),
+          after: vs.claude_voice.after.flatMap((k) => parseCombo(k) ?? []),
+          cancel: vs.claude_voice.cancel.flatMap((k) => parseCombo(k) ?? []),
+          focusDelayMs: vs.claude_voice.focus_delay_ms,
+        },
+      })
+    : undefined;
   const voice = new VoiceTargets(
     config.dictation.targets.map((t) => voiceTargetRule(t)),
     terminals,
+    vscode ? [vscode] : [],
   );
   const view = new DesktopView([
     new BrowserIntegration(browser, {
@@ -235,6 +263,7 @@ export async function createCommandParts(
       pageItems: tabsView.page_items,
     }),
     ...terminals,
+    ...(vscode ? [vscode] : []),
     ...(sessionSettings.enabled
       ? [new SessionsIntegration(sessions, { perProvider: sessionSettings.per_provider })]
       : []),
@@ -279,6 +308,7 @@ export async function createCommandParts(
     locator,
     browser,
     sessions,
+    editors,
     view,
     system,
     voice,
@@ -326,7 +356,7 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
     realKitty && options.dryRun
       ? dryRunKittyRemote(realKitty, (line) => log.info(`[dry run] ${line}`))
       : realKitty;
-  const { apps, router, locator, sessions, voice, view } = await createCommandParts(
+  const { apps, router, locator, sessions, editors, voice, view } = await createCommandParts(
     config,
     desktop,
     browser,
@@ -338,6 +368,7 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
     apps,
     browser,
     sessions,
+    editors,
     view,
     router,
     voice,
@@ -358,6 +389,7 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
         locator,
         browser,
         sessions,
+        editors,
         handlers: actionHandlers,
         policy: config.safety,
         confirm,

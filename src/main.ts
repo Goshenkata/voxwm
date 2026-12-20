@@ -152,6 +152,19 @@ program
     console.log(await windowsText());
   });
 
+const vscodeCommand = program.command("vscode").description("the VS Code companion extension");
+
+vscodeCommand
+  .command("install")
+  .description("copy the companion extension into VS Code's extensions folder")
+  .option("--extensions-dir <dir>", "VS Code's extensions folder", "~/.vscode/extensions")
+  .action(async (options: { extensionsDir: string }) => {
+    const { installVsCodeExtension } = await import("./integrations/vscode-install.ts");
+    const result = await installVsCodeExtension(options.extensionsDir);
+    console.log(`Installed ${result.dir}`);
+    console.log("Restart VS Code (or run 'Developer: Reload Window') to start it.");
+  });
+
 const browserCommand = program.command("browser").description("the browser extension bridge");
 
 browserCommand

@@ -110,7 +110,17 @@ Built-in providers:
   (`antigravity-app`), marks the active conversation `[current]` from the truncated window title,
   and switches via the conversation picker (`ctrl+k`, type title, `Return`).
 
-### What the planner sees
+### VS Code (with the companion extension)
+
+After `voxwm vscode install` and a restart of VS Code, `voxwm view` lists each window's folder and
+open editors (`editor: src/daemon/rounds.ts [current:12]`), and while a VS Code window is focused:
+
+- "open rounds dot ts", "open the readme", "open main.ts at line 40": opens the best match among
+  the workspace's files, preferring an open editor (so it also switches editors).
+- "go to line 120", "go to the function runRounds" (symbols need a language server running).
+- Dictation into the Claude Code panel, when the panel is the active editor tab: voxwm focuses its
+  input, presses its dictation key (Ctrl+D) and, when you stop, Return. See `claude_voice` in the settings.
+
 
 `voxwm view` prints it: the system (distribution, package managers, terminal, browser, editor),
 then every workspace with its windows (position, focus, tabbed/stacked, floating), and under each
@@ -197,6 +207,7 @@ voxwm fetch-models        download the Silero model (pinned, hash-checked)
 voxwm config              print (and create) the settings file path
 voxwm browser install [--chromium-flags]   set up the browser extensions and native messaging
 voxwm browser tabs        list the tabs of every connected browser
+voxwm vscode install [--extensions-dir <dir>]   copy the companion extension into VS Code
 ```
 
 ## Settings
@@ -286,6 +297,15 @@ running as you can read and type into your terminals through it (much as ydotool
 typing anywhere). `socket-only` refuses the same requests from programs inside the terminal, such
 as a remote shell or a file printed with `cat`.
 
+### VS Code setup
+
+`voxwm vscode install` copies `extension-vscode/` (two plain JavaScript files, no build) into
+`~/.vscode/extensions/`; restart VS Code. Each window then listens on
+`$XDG_RUNTIME_DIR/voxwm-vscode-<pid>.sock` (mode 0600, your user only). The extension reads open
+editors, folder and file names, never file contents; the one command it will run for voxwm is the
+focus command of a chat panel (a fixed list). Windows are paired with the window manager's by the
+active file and folder in the title, so keep VS Code's default `window.title`.
+
 ## Planner models
 
 `node scripts/bench-planner.ts <model>[@think=false] ...` runs 18 requests the fixed phrases don't
@@ -331,6 +351,7 @@ differently.
 | `src/apps/` | the app catalog, role apps (terminal, browser), system facts for the planner |
 | `src/daemon/` | the daemon's state machine, `rounds.ts` (plan, run, look, plan again), `compose.ts` (builds everything from the settings) |
 | `src/browser/` | `types.ts` the browser interfaces; `host.ts` the native-messaging host the extension starts; `bridge.ts` voxwm's side of it; `match.ts` text and embedding tab matching; `page.ts` Playwright page clicks; `install.ts` |
+| `extension-vscode/` | the VS Code companion extension (`extension.js`, `package.json`); `src/integrations/vscode.ts` is voxwm's side |
 | `extension/` | one `background.js` for both browsers, a manifest for each |
 | `src/ipc/`, `src/status/` | the control socket and the bar formats |
 

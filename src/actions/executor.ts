@@ -3,6 +3,7 @@ import type { AppCatalog } from "../apps/catalog.ts";
 import type { BrowserServices } from "../browser/types.ts";
 import { CancelledError } from "../core/types.ts";
 import type { Desktop } from "../desktop/types.ts";
+import { type EditorServices, NO_EDITORS } from "../integrations/vscode.ts";
 import { lazySnapshot } from "../intent/router.ts";
 import type { DesktopSnapshot } from "../intent/types.ts";
 import { NO_SESSIONS } from "../sessions/registry.ts";
@@ -32,6 +33,7 @@ export interface ExecutorDeps {
   readonly locator: ElementLocator;
   readonly browser: BrowserServices;
   readonly sessions?: SessionServices;
+  readonly editors?: EditorServices;
   readonly handlers: ActionHandlers;
   readonly policy: SafetyPolicy;
   readonly confirm: Confirm;
@@ -59,6 +61,7 @@ export class Executor {
       locator,
       browser,
       sessions = NO_SESSIONS,
+      editors = NO_EDITORS,
       policy,
       confirm,
       notify,
@@ -85,6 +88,7 @@ export class Executor {
         locator,
         browser,
         sessions,
+        editors,
         signal,
         snapshot,
         gate,
