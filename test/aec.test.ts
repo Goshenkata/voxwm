@@ -6,6 +6,7 @@ import {
   DEFAULT_AEC_SOURCE,
   installAecConfig,
   parsePwDumpNodeNames,
+  renderAecClientConfig,
   renderAecConfig,
   uninstallAecConfig,
 } from "../src/audio/aec.ts";
@@ -27,6 +28,12 @@ describe("PipeWire AEC3 config", () => {
     expect(conf).toContain(`node.name = "${DEFAULT_AEC_SOURCE}"`);
     expect(conf).toContain("node.passive = true");
     expect(conf).not.toContain("webrtc.extended_filter");
+
+    const clientConf = renderAecClientConfig();
+    expect(clientConf).toContain("libpipewire-module-protocol-native");
+    expect(clientConf).toContain("libpipewire-module-client-node");
+    expect(clientConf).toContain("libpipewire-module-echo-cancel");
+    expect(clientConf).toContain(`node.name = "${DEFAULT_AEC_SOURCE}"`);
   });
 
   it("installs and uninstalls the drop-in file cleanly", async () => {
