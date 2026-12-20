@@ -2,8 +2,10 @@
  * Cuts a live stream into utterances from per-frame speech probabilities. Pure and synchronous, so
  * the endpointing rules are easy to test.
  *
- * - Speech starts when a frame reaches `threshold`; frames from just before are kept (pre-roll).
- * - It only counts once it has lasted `minSpeechMs`, so short noises are dropped.
+ * - Speech begins ("speech-onset") when a frame reaches `threshold`; frames from just before are
+ *   kept (pre-roll).
+ * - It only counts ("speech-start") once it has lasted `minSpeechMs`, so short noises are dropped
+ *   ("discarded" instead of "utterance").
  * - It ends after `minSilenceMs` below `threshold - 0.15` (hysteresis), or at `maxUtteranceMs`.
  */
 import { concatFrames } from "./frames.ts";
@@ -19,6 +21,9 @@ export interface SegmenterOptions {
 }
 
 export type SegmenterEvent =
+  /** The first frame of possible speech: for things that must start at once (handing off to an
+   * app's own voice input). Followed by "discarded" if it turns out to be a noise. */
+  | { readonly type: "speech-onset" }
   | { readonly type: "speech-start" }
   | { readonly type: "utterance"; readonly audio: Float32Array; readonly durationMs: number }
   | { readonly type: "discarded"; readonly durationMs: number };
@@ -65,7 +70,7 @@ export class UtteranceSegmenter {
       this.preRoll = [];
       this.speechFrames = 1;
       this.silenceFrames = 0;
-      return this.checkStart();
+      return [{ type: "speech-onset" }, ...this.checkStart()];
     }
 
     this.speech.push(frame);

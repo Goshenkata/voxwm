@@ -24,6 +24,9 @@ import type { Phase, Status } from "../status/status.ts";
 import type { Transcriber } from "../stt/types.ts";
 import type { Notifier } from "../ui/notifier.ts";
 import { Handoff } from "./handoff.ts";
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
+
 import { runRounds } from "./rounds.ts";
 
 export interface DaemonDeps {
@@ -51,8 +54,12 @@ export class VoxDaemon implements ControlTarget {
   readonly #deps: DaemonDeps;
   readonly #events = new EventEmitter();
   readonly #segmenter: UtteranceSegmenter;
-  /** Started when speech starts in a chat window with its own voice input. */
+  /** Started when speech begins in a chat window with its own voice input. */
   #handoff: Promise<Handoff | undefined> | undefined;
+  /** The latest hand-off, kept after it's taken: the next one waits for it to end. */
+  #lastHandoff: Promise<Handoff | undefined> = Promise.resolve(undefined);
+  /** The app's voice input is on for the current speech (the status says so). */
+  #handingOff = false;
   readonly #executor: Executor;
   #status: Status = { phase: "off", updatedAt: Date.now() };
   #stream: AudioStream | undefined;
@@ -170,13 +177,16 @@ export class VoxDaemon implements ControlTarget {
 
   #onSegment(event: SegmenterEvent): void {
     const idle = !this.#job && !this.#confirmation;
-    if (event.type === "speech-start" && idle) {
-      this.#setStatus("hearing");
-      this.#handoff = this.#startHandoff();
+    // Hand off at the first sign of speech so the app records the first words too; a noise
+    // ends up "discarded", which cancels it.
+    if (event.type === "speech-onset" && idle) {
+      this.#handoff = this.#startHandoff(this.#lastHandoff);
+      this.#lastHandoff = this.#handoff.catch(() => undefined);
     }
+    if (event.type === "speech-start" && idle && !this.#handingOff) this.#setStatus("hearing");
     if (event.type === "discarded") {
       const handoff = this.#takeHandoff();
-      void handoff.then((h) => h?.cancel()).catch((error) => this.#handoffFailed(error));
+      void handoff.then((h) => h?.abandon()).catch((error) => this.#handoffFailed(error));
       if (idle) this.#settle();
     }
     if (event.type === "utterance") {
@@ -192,7 +202,11 @@ export class VoxDaemon implements ControlTarget {
    * Speech started: if the focused window has its own voice input (Claude), start it, so the app
    * records and transcribes. Waits a little longer for pauses while it's on.
    */
-  async #startHandoff(): Promise<Handoff | undefined> {
+  async #startHandoff(previous: Promise<Handoff | undefined>): Promise<Handoff | undefined> {
+    // The last speech's hand-off ends after Whisper; pressing the key before that would swap the
+    // presses (a toggle's second press would start recording instead of stopping it).
+    const last = await previous;
+    if (last) await Promise.race([last.done, sleep(15_000)]);
     const signal = AbortSignal.timeout(1_500);
     const focused = (await this.#deps.desktop.wm.windows(signal)).find((w) => w.focused);
     const target = focused && (await this.#deps.voice.voiceTarget(focused, signal));
@@ -202,7 +216,10 @@ export class VoxDaemon implements ControlTarget {
     this.#segmenter.setEndpointing({ minSilenceMs: pause_ms, maxUtteranceMs: max_ms });
     await handoff.start();
     this.#deps.log.info({ target: target.name }, target.trigger ? "handed off" : "staying quiet");
-    if (target.trigger) this.#setStatus("acting", `${target.name} is listening`);
+    if (target.trigger) {
+      this.#handingOff = true;
+      this.#setStatus("acting", `${target.name} is listening`);
+    }
     return handoff;
   }
 
@@ -213,6 +230,7 @@ export class VoxDaemon implements ControlTarget {
       return undefined;
     });
     this.#handoff = undefined;
+    this.#handingOff = false;
     this.#segmenter.setEndpointing();
     return handoff;
   }
@@ -229,6 +247,8 @@ export class VoxDaemon implements ControlTarget {
     try {
       raw = await this.#deps.transcriber.transcribe(audio);
     } catch (error) {
+      // The app recorded it too: let it have it rather than leave it recording.
+      await (await handoff)?.finish().catch((e) => this.#handoffFailed(e));
       this.#fail(`speech recognition: ${errorMessage(error)}`);
       return;
     }

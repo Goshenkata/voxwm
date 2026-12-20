@@ -21,7 +21,9 @@ function matchScore(query: string, window: WindowInfo): number {
 
 /**
  * The open window that best matches a spoken name: its app first ("firefox"), then words from its
- * title ("the readme"). Among equal matches, prefers the unfocused one (or the focused one).
+ * title ("the readme"). Among equal matches, prefers one on the current workspace (so "the
+ * terminal" never means one elsewhere while there's one in front of you), then the unfocused one
+ * (or the focused one).
  */
 export function findWindow(
   query: string,
@@ -32,12 +34,14 @@ export function findWindow(
     .replace(/^(?:the|my)\s+/, "")
     .replace(/\s+(?:window|app)$/, "");
   if (!q) return undefined;
+  const current = windows.find((w) => w.focused)?.workspace;
   let best: WindowInfo | undefined;
   let bestScore = 0;
   for (const window of windows) {
     const score = matchScore(q, window);
+    const here = current !== undefined && window.workspace === current;
     // "switch to firefox" wants another firefox window; "close firefox" the one in front.
-    const ranked = score + (window.focused === preferFocused ? 0.5 : 0);
+    const ranked = score + (here ? 0.5 : 0) + (window.focused === preferFocused ? 0.25 : 0);
     if (score > 0 && ranked > bestScore) {
       best = window;
       bestScore = ranked;

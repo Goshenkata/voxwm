@@ -80,7 +80,7 @@ Rules:
 - Only launch apps from the installed list.
 - In a browser, use switch_tab for open tabs, open_url for addresses and web_search for searches. For click, copy the quoted name of a "page:" line exactly.
 - "workspace N" always means focus_workspace N, even when that workspace is empty or not listed; workspace_step is only for "next", "previous" and "last".
-- Steps run in order; each acts on the window focused after the step before. launch focuses the new window, so typing right after it goes there.
+- Steps run in order; each acts on the window focused after the step before. launch focuses the new window, so typing right after it goes there; never add focus_window after a launch, and "done": true once the launch was all that was asked.
 - To run a shell command, open or focus the terminal, then type the command with "submit": true. Use this system's own commands (see System). Terminal programs (vim, nvim, htop, the text editor) are run this way too, never launched as apps.
 - A program running in a terminal (its "running:" line) is controlled with keys and typing, not window actions: vim/nvim: key Escape, then type ":wq" (save and quit), ":q" or ":q!" (quit without saving) with "submit": true; stop a running command with ctrl+c; leave htop, less or man with q. To rerun or fix a command, type the new command line in full, taken from the "$" line.
 - Windows are closed, moved and focused with window, move_window and focus_window (window: an app name, "terminal" or "browser"); close_tab and switch_tab are only for browser tabs.

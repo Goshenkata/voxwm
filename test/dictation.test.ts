@@ -121,6 +121,36 @@ describe("hand-off", () => {
     await handoff.cancel();
     expect(calls).toEqual(["key: ctrl+shift+d", "key: Escape"]);
   });
+
+  it("abandons a noise by stopping, without the cancel keys", async () => {
+    const toggle = fakeDesktop();
+    const a = new Handoff(claudeDesktop, toggle.desktop.keyboard);
+    await a.start();
+    await a.abandon();
+    expect(toggle.calls).toEqual(["key: ctrl+shift+d", "key: ctrl+shift+d"]);
+    const hold = fakeDesktop();
+    const b = new Handoff(claudeCode, hold.desktop.keyboard);
+    await b.start();
+    await b.abandon();
+    expect(hold.calls).toEqual(["hold: space", "release: space"]);
+  });
+
+  it("signals done only once it has ended, whichever way", async () => {
+    for (const end of ["finish", "cancel", "abandon"] as const) {
+      const { desktop } = fakeDesktop();
+      const handoff = new Handoff(claudeDesktop, desktop.keyboard);
+      let done = false;
+      void handoff.done.then(() => {
+        done = true;
+      });
+      await handoff.start();
+      await Promise.resolve();
+      expect(done).toBe(false);
+      await handoff[end]();
+      await Promise.resolve();
+      expect(done).toBe(true);
+    }
+  });
 });
 
 describe("quiet targets", () => {
@@ -134,6 +164,12 @@ describe("quiet targets", () => {
     await handoff.finish();
     await handoff.cancel();
     expect(calls).toEqual([]);
+  });
+
+  it("are done at once, so the next hand-off never waits on them", async () => {
+    const { desktop } = fakeDesktop();
+    const handoff = new Handoff({ name: "quiet", after: [], cancel: [] }, desktop.keyboard);
+    await expect(handoff.done).resolves.toBeUndefined();
   });
 });
 

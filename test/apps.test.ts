@@ -69,4 +69,24 @@ describe("finding windows by app", () => {
     expect(findAppWindow("my browser", windows, catalog)?.id).toBe(1);
     expect(findAppWindow("tips", windows, catalog)?.id).toBe(1); // still matches titles
   });
+
+  it("never picks a window on another workspace while one here matches", () => {
+    const desk = [
+      windowInfo({ id: 3, app: "kitty", title: "claude", workspace: "1" }),
+      windowInfo({ id: 5, app: "kitty", title: "~", workspace: "8" }),
+      windowInfo({ id: 6, app: "kitty", title: "~", workspace: "8", focused: true }),
+    ];
+    expect(findAppWindow("terminal", desk, catalog)?.id).toBe(5);
+    expect(findAppWindow("terminal", desk, catalog, { preferFocused: true })?.id).toBe(6);
+    const alone = desk.filter((w) => w.id !== 5);
+    expect(findAppWindow("terminal", alone, catalog)?.id).toBe(6);
+    // Nothing here matches: then another workspace's window it is.
+    expect(
+      findAppWindow(
+        "firefox",
+        [...desk, windowInfo({ id: 9, app: "firefox", workspace: "9" })],
+        catalog,
+      )?.id,
+    ).toBe(9);
+  });
 });

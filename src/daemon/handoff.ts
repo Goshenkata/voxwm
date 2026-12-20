@@ -1,6 +1,7 @@
 /**
- * One hand-off to an app's own dictation: started when speech starts in a chat window, then
- * either finished (the app sends what it heard) or cancelled (it was a command for voxwm).
+ * One hand-off to an app's own dictation: started when speech begins in a chat window, then
+ * finished (the app sends what it heard), cancelled (it was a command for voxwm) or abandoned (it
+ * was a noise).
  */
 import type { Keyboard } from "../desktop/types.ts";
 import type { VoiceTarget } from "../integrations/dictation.ts";
@@ -10,10 +11,18 @@ export class Handoff {
   readonly #keyboard: Keyboard;
   #started: Promise<void> | undefined;
   #ended = false;
+  #markDone!: () => void;
+  /** Resolves once the app is no longer recording for this hand-off, so the next one can start
+   * without the two sets of key presses interleaving. */
+  readonly done: Promise<void>;
 
   constructor(target: VoiceTarget, keyboard: Keyboard) {
     this.target = target;
     this.#keyboard = keyboard;
+    this.done = new Promise((resolve) => {
+      this.#markDone = resolve;
+    });
+    if (!target.trigger) this.#markDone();
   }
 
   /** Starts the app recording: holds or presses its push-to-talk key. */
@@ -28,20 +37,38 @@ export class Handoff {
   }
 
   /** Stops recording so the app transcribes and (if set up to) sends it. */
-  async finish(): Promise<void> {
-    if (!this.target.trigger) return;
-    await this.#stop();
-    if (this.target.after.length) await this.#keyboard.press(this.target.after);
+  finish(): Promise<void> {
+    return this.#end(async () => {
+      if (!(await this.#stop())) return;
+      if (this.target.after.length) await this.#keyboard.press(this.target.after);
+    });
   }
 
-  /** Stops recording and throws it away. */
-  async cancel(): Promise<void> {
-    const { trigger } = this.target;
-    if (!trigger) return;
-    // A held key is let go first; a toggle is cancelled while still recording.
-    if ("hold" in trigger) await this.#stop();
-    else await this.#settle();
-    if (this.target.cancel.length) await this.#keyboard.press(this.target.cancel);
+  /** Stops recording and throws it away (its cancel keys, Escape for Claude). */
+  cancel(): Promise<void> {
+    return this.#end(async () => {
+      const { trigger } = this.target;
+      if (!trigger) return;
+      // A held key is let go first; a toggle is cancelled while still recording.
+      if ("hold" in trigger) {
+        if (!(await this.#stop())) return;
+      } else if (!(await this.#settle())) return;
+      if (this.target.cancel.length) await this.#keyboard.press(this.target.cancel);
+    });
+  }
+
+  /** Stops recording without the cancel keys: for a noise, where the app has nothing to send, and
+   * Escape could interrupt what the app is doing (Claude writing a reply). */
+  abandon(): Promise<void> {
+    return this.#end(() => this.#stop().then(() => undefined));
+  }
+
+  async #end(action: () => Promise<void>): Promise<void> {
+    try {
+      await action();
+    } finally {
+      this.#markDone();
+    }
   }
 
   async #settle(): Promise<boolean> {
@@ -51,11 +78,13 @@ export class Handoff {
     return true;
   }
 
-  async #stop(): Promise<void> {
-    if (!(await this.#settle())) return;
+  /** Lets go of or presses the key again; false if this hand-off had already ended. */
+  async #stop(): Promise<boolean> {
+    if (!(await this.#settle())) return false;
     const { trigger } = this.target;
-    if (!trigger) return;
+    if (!trigger) return true;
     if ("hold" in trigger) await this.#keyboard.release(trigger.hold);
     else await this.#keyboard.press(trigger.toggle);
+    return true;
   }
 }

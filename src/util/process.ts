@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { homedir } from "node:os";
 
 export interface RunOptions {
   readonly signal?: AbortSignal;
@@ -59,9 +60,10 @@ export function run(
   });
 }
 
-/** Starts a program that outlives voxwm (an app the user asked to open). */
+/** Starts a program that outlives voxwm (an app the user asked to open), in the home folder like
+ * an app started from the desktop, not wherever voxwm happened to be started. */
 export function launchDetached(command: string, args: readonly string[]): void {
-  const child = spawn(command, args, { detached: true, stdio: "ignore" });
+  const child = spawn(command, args, { detached: true, stdio: "ignore", cwd: homedir() });
   child.on("error", () => {});
   child.unref();
 }

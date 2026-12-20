@@ -23,7 +23,9 @@ function feed(runs: [number, number][], segmenter = new UtteranceSegmenter(optio
   return events;
 }
 
-const types = (events: SegmenterEvent[]) => events.map((e) => e.type);
+/** Event types, leaving out the onset (tested on its own). */
+const types = (events: SegmenterEvent[]) =>
+  events.map((e) => e.type).filter((t) => t !== "speech-onset");
 
 describe("UtteranceSegmenter", () => {
   it("cuts one utterance after enough silence", () => {
@@ -33,7 +35,10 @@ describe("UtteranceSegmenter", () => {
       [0.05, 800],
     ]);
     expect(types(events)).toEqual(["speech-start", "utterance"]);
-    const utterance = events[1] as Extract<SegmenterEvent, { type: "utterance" }>;
+    const utterance = events.find((e) => e.type === "utterance") as Extract<
+      SegmenterEvent,
+      { type: "utterance" }
+    >;
     // pre-roll + speech + post-roll, not the whole trailing silence
     expect(utterance.durationMs).toBeGreaterThan(1000 + 250);
     expect(utterance.durationMs).toBeLessThan(1000 + 300 + 150 + 100);
@@ -57,6 +62,32 @@ describe("UtteranceSegmenter", () => {
       [0.05, 900],
     ]);
     expect(types(events)).toEqual(["speech-start", "utterance", "speech-start", "utterance"]);
+  });
+
+  it("signals the onset at the first speech frame, before speech counts", () => {
+    const segmenter = new UtteranceSegmenter(options);
+    const frame = new Float32Array(FRAME_SAMPLES);
+    expect(segmenter.push(frame, 0.1)).toEqual([]);
+    expect(segmenter.push(frame, 0.9)).toEqual([{ type: "speech-onset" }]);
+    expect(segmenter.push(frame, 0.9)).toEqual([]);
+    const all = feed([[0.9, 300]], segmenter).map((e) => e.type);
+    expect(all).toEqual(["speech-start"]);
+  });
+
+  it("follows a noise's onset with discarded", () => {
+    const all = feed([
+      [0.9, 64],
+      [0.05, 800],
+    ]).map((e) => e.type);
+    expect(all).toEqual(["speech-onset", "discarded"]);
+  });
+
+  it("gives onset and start together when min speech is one frame", () => {
+    const segmenter = new UtteranceSegmenter({ ...options, minSpeechMs: 1 });
+    expect(segmenter.push(new Float32Array(FRAME_SAMPLES), 0.9).map((e) => e.type)).toEqual([
+      "speech-onset",
+      "speech-start",
+    ]);
   });
 
   it("discards blips shorter than min speech", () => {
