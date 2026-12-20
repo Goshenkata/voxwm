@@ -22,3 +22,9 @@ export const paths = {
 export function expandHome(path: string): string {
   return path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
 }
+
+/** Shortens a leading home directory path to `~` for display and matching. */
+export function contractHome(path: string): string {
+  const home = homedir();
+  return path === home ? "~" : path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+}

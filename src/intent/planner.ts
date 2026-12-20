@@ -62,6 +62,7 @@ const EXAMPLES = `Examples:
 "play some jazz on youtube" -> {"steps":[{"action":"open_url","url":"https://www.youtube.com/results?search_query=jazz","new_tab":false}],"done":false,"next":"click the first jazz video"}
   then, asked to "click the first jazz video" with the results page listed: {"steps":[{"action":"click","target":"<the first video title listed>"}],"done":true}
 "go to my email" -> {"steps":[{"action":"switch_tab","tab":"Gmail"}]}
+"switch to the claude session about the database" -> {"steps":[{"action":"switch_session","session":"database","app":"claude"}]}
 "put this on workspace 4 and go there" -> {"steps":[{"action":"move_to_workspace","workspace":4,"follow":true}]}
 "look up the weather in Sofia" -> {"steps":[{"action":"web_search","query":"weather in Sofia"}]}
 "click the sign in button" -> {"steps":[{"action":"click","target":"Sign in button"}]}
@@ -69,7 +70,7 @@ const EXAMPLES = `Examples:
 
 export function systemPrompt(windowManager: string): string {
   return `You turn voice commands into steps on a Linux desktop running the ${windowManager} tiling window manager.
-You are given the system and every workspace with its windows (position, focus, layout). Under a window: "tab N:" lines are its browser tabs, "page:" lines the clickable items on the focused page, "$" lines a terminal's recent commands and output.
+You are given the system and every workspace with its windows (position, focus, layout). Under a window: "tab N:" lines are its browser tabs, "page:" lines the clickable items on the focused page, "$" lines a terminal's recent commands and output, "<app> session:" / "<app> conversation:" lines its open agent sessions.
 Reply with JSON: {"steps": [...], "done": true|false}. Actions:
 ${describeActions()}
 
@@ -79,6 +80,7 @@ Rules:
 - Common shortcuts: new tab ctrl+t, close tab ctrl+w, address bar ctrl+l, reload F5, back alt+Left, copy ctrl+c, paste ctrl+v, save ctrl+s, find ctrl+f.
 - Only launch apps from the installed list.
 - In a browser, use switch_tab for open tabs, open_url for addresses and web_search for searches. For click, copy the quoted name of a "page:" line exactly.
+- Use switch_session to switch to an open agent session or conversation, using words from its session line (and optional "app" to narrow by provider when several apps have sessions).
 - "workspace N" always means focus_workspace N, even when that workspace is empty or not listed; workspace_step is only for "next", "previous" and "last".
 - Steps run in order; each acts on the window focused after the step before. launch focuses the new window, so typing right after it goes there; never add focus_window after a launch, and "done": true once the launch was all that was asked.
 - To run a shell command, open or focus the terminal, then type the command with "submit": true. Use this system's own commands (see System). Terminal programs (vim, nvim, htop, the text editor) are run this way too, never launched as apps.

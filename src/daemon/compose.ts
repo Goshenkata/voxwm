@@ -24,13 +24,49 @@ import { dryRunDesktop } from "../desktop/dry-run.ts";
 import type { Desktop } from "../desktop/types.ts";
 import { BrowserIntegration } from "../integrations/browser.ts";
 import { type VoiceTargetRule, VoiceTargets } from "../integrations/dictation.ts";
-import { KittenRemote, KittyIntegration } from "../integrations/kitty.ts";
+import {
+  dryRunKittyRemote,
+  KittenRemote,
+  KittyHelper,
+  KittyIntegration,
+  type KittyRemote,
+  type KittyTerminalHelper,
+} from "../integrations/kitty.ts";
 import { DesktopView } from "../integrations/view.ts";
 import { OllamaPlanner } from "../intent/planner.ts";
 import { IntentRouter } from "../intent/router.ts";
 import { BUILTIN_RULES, macroRules, RuleResolver } from "../intent/rules.ts";
 import type { Resolver } from "../intent/types.ts";
 import { OllamaClient } from "../llm/ollama.ts";
+import {
+  AgyCliProvider,
+  ProcAgyPresenceInspector,
+  SqliteAgySummarySource,
+} from "../sessions/agy.ts";
+import {
+  AntigravityDesktopProvider,
+  SqliteAntigravityConversationSource,
+} from "../sessions/antigravity.ts";
+import { ClaudeCodeProvider, FileClaudeSessionSource } from "../sessions/claude.ts";
+import {
+  ClaudeDesktopProvider,
+  ExecClaudeDesktopOpener,
+  FileClaudeDesktopStore,
+} from "../sessions/claude-desktop.ts";
+import {
+  FileGeminiSessionStore,
+  GeminiCliProvider,
+  LinuxProcessStartInspector,
+} from "../sessions/gemini.ts";
+import { SessionsIntegration } from "../sessions/integration.ts";
+import {
+  ChainSessionMatcher,
+  EmbeddingSessionMatcher,
+  FuzzySessionMatcher,
+  NO_SESSIONS,
+  SessionRegistry,
+} from "../sessions/registry.ts";
+import type { SessionMatcher, SessionProvider, SessionServices } from "../sessions/types.ts";
 import { WhisperServerTranscriber } from "../stt/whisper-server.ts";
 import { NotifySendNotifier, SilentNotifier } from "../ui/notifier.ts";
 import { DisabledLocator, type ElementLocator, OllamaVisionLocator } from "../vision/locator.ts";
@@ -52,11 +88,100 @@ export async function createLogger(config: Config, foreground: boolean): Promise
   );
 }
 
+function createSessionServices(
+  config: Config,
+  kitty: KittyTerminalHelper | undefined,
+): SessionServices {
+  const settings = config.integrations.sessions;
+  if (!settings.enabled) return NO_SESSIONS;
+  const providers: SessionProvider[] = [];
+  const claudeSources = new Map<string, FileClaudeSessionSource>();
+  const claudeSource = (dir: string) => {
+    let source = claudeSources.get(dir);
+    if (!source) {
+      source = new FileClaudeSessionSource(dir, undefined, { cacheTtlMs: 300 });
+      claudeSources.set(dir, source);
+    }
+    return source;
+  };
+  if (settings.claude_code.enabled) {
+    providers.push(new ClaudeCodeProvider(claudeSource(settings.claude_code.dir), kitty));
+  }
+  if (settings.claude_desktop.enabled) {
+    const cd = settings.claude_desktop;
+    providers.push(
+      new ClaudeDesktopProvider(
+        new FileClaudeDesktopStore(cd.config_dir, { cacheTtlMs: 300 }),
+        claudeSource(cd.dir),
+        new ExecClaudeDesktopOpener(cd.command),
+        { limit: cd.limit },
+      ),
+    );
+  }
+  if (settings.gemini_cli.enabled) {
+    providers.push(
+      new GeminiCliProvider(
+        kitty,
+        new FileGeminiSessionStore(settings.gemini_cli.dir),
+        new LinuxProcessStartInspector(),
+      ),
+    );
+  }
+  if (settings.agy.enabled) {
+    providers.push(
+      new AgyCliProvider(
+        kitty,
+        new ProcAgyPresenceInspector(settings.agy.dir),
+        new SqliteAgySummarySource(settings.agy.dir),
+      ),
+    );
+  }
+  if (settings.antigravity_desktop.enabled) {
+    const agyDesktop = settings.antigravity_desktop;
+    const pickerKey = parseCombo(agyDesktop.picker_key);
+    if (!pickerKey)
+      throw new Error(`antigravity_desktop.picker_key: "${agyDesktop.picker_key}" is not a key`);
+    providers.push(
+      new AntigravityDesktopProvider(
+        new SqliteAntigravityConversationSource(agyDesktop.dir, {
+          projectsDir: agyDesktop.projects_dir,
+          cacheTtlMs: 300,
+        }),
+        {
+          apps: agyDesktop.apps,
+          limit: agyDesktop.limit,
+          pickerKey,
+          focusDelayMs: agyDesktop.focus_delay_ms,
+          pickerDelayMs: agyDesktop.picker_delay_ms,
+          pickerSubmitDelayMs: agyDesktop.picker_submit_delay_ms,
+        },
+      ),
+    );
+  }
+  if (providers.length === 0) return NO_SESSIONS;
+  const fuzzy = new FuzzySessionMatcher(settings.fuzzy_threshold);
+  const matchers: SessionMatcher[] = [fuzzy];
+  const embedding = settings.embedding ?? config.browser.embedding;
+  if (embedding) {
+    const client = new OllamaClient(modelUrl(embedding, config), config.ollama.keep_alive);
+    matchers.push(
+      new EmbeddingSessionMatcher(client, {
+        model: embedding.model,
+        minSimilarity: embedding.min_similarity,
+        minMargin: embedding.min_margin,
+        timeoutMs: embedding.timeout_ms,
+      }),
+    );
+  }
+  return new SessionRegistry(providers, new ChainSessionMatcher(matchers));
+}
+
 /** The parts that turn text into actions, shared by the daemon and `voxwm plan`. */
 export async function createCommandParts(
   config: Config,
   desktop: Desktop,
   browser: BrowserServices = createBrowserServices(config),
+  options: { readonly kittyRemote?: KittyRemote } = {},
 ) {
   // The desktop's own terminal and browser, unless the settings name others.
   const roles = await systemApps({
@@ -65,15 +190,24 @@ export async function createCommandParts(
   });
   const appTargets = { ...roles, ...config.apps };
   const apps: AppCatalog = await DesktopAppCatalog.load(appTargets);
-  const { browser: tabsView, kitty } = config.integrations;
-  const terminals = kitty.enabled
+  const { browser: tabsView, kitty, sessions: sessionSettings } = config.integrations;
+  const kittyRemote = kitty.enabled
+    ? (options.kittyRemote ?? new KittenRemote(kitty.sockets))
+    : undefined;
+  const kittyHelper = kittyRemote ? new KittyHelper(kittyRemote) : undefined;
+  const terminals = kittyRemote
     ? [
-        new KittyIntegration(new KittenRemote(kitty.sockets), {
-          outputLines: kitty.output_lines,
-          otherOutputLines: kitty.other_output_lines,
-        }),
+        new KittyIntegration(
+          kittyRemote,
+          {
+            outputLines: kitty.output_lines,
+            otherOutputLines: kitty.other_output_lines,
+          },
+          kittyHelper,
+        ),
       ]
     : [];
+  const sessions = createSessionServices(config, kittyHelper);
   const voice = new VoiceTargets(
     config.dictation.targets.map((t) => voiceTargetRule(t)),
     terminals,
@@ -84,6 +218,9 @@ export async function createCommandParts(
       pageItems: tabsView.page_items,
     }),
     ...terminals,
+    ...(sessionSettings.enabled
+      ? [new SessionsIntegration(sessions, { perProvider: sessionSettings.per_provider })]
+      : []),
   ]);
   const system = describeSystem(
     await gatherSystemFacts({ windowManager: desktop.wm.name, apps: appTargets }),
@@ -119,7 +256,16 @@ export async function createCommandParts(
         },
       )
     : new DisabledLocator();
-  return { apps, router: new IntentRouter(resolvers), locator, browser, view, system, voice };
+  return {
+    apps,
+    router: new IntentRouter(resolvers),
+    locator,
+    browser,
+    sessions,
+    view,
+    system,
+    voice,
+  };
 }
 
 /** A dictation target from the settings, with its key names parsed. */
@@ -139,6 +285,7 @@ function voiceTargetRule(t: Config["dictation"]["targets"][number]): VoiceTarget
         ? { trigger: { toggle: [combo(t.toggle)] } }
         : {}),
     after: t.after.map(combo),
+    ...(t.after_delay_ms !== undefined ? { afterDelayMs: t.after_delay_ms } : {}),
     cancel: t.cancel.map(combo),
   };
 }
@@ -153,12 +300,25 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
   const browser = options.dryRun
     ? dryRunBrowser(realBrowser, (line) => log.info(`[dry run] ${line}`))
     : realBrowser;
-  const { apps, router, locator, voice } = await createCommandParts(config, desktop, browser);
+  const realKitty = config.integrations.kitty.enabled
+    ? new KittenRemote(config.integrations.kitty.sockets)
+    : undefined;
+  const kittyRemote =
+    realKitty && options.dryRun
+      ? dryRunKittyRemote(realKitty, (line) => log.info(`[dry run] ${line}`))
+      : realKitty;
+  const { apps, router, locator, sessions, voice } = await createCommandParts(
+    config,
+    desktop,
+    browser,
+    kittyRemote ? { kittyRemote } : {},
+  );
   const daemon = new VoxDaemon({
     config,
     desktop,
     apps,
     browser,
+    sessions,
     router,
     voice,
     log,
@@ -177,6 +337,7 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
         apps,
         locator,
         browser,
+        sessions,
         handlers: actionHandlers,
         policy: config.safety,
         confirm,

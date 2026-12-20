@@ -19,6 +19,16 @@ const ModelEndpoint = z.object({
   timeout_ms: Millis.default(30_000),
 });
 
+const EmbeddingSettings = z
+  .object({
+    url: z.string().url().optional(),
+    model: z.string().min(1),
+    min_similarity: z.number().min(-1).max(1).default(0.2),
+    min_margin: z.number().min(0).max(1).default(0.05),
+    timeout_ms: Millis.default(5_000),
+  })
+  .strict();
+
 const Combo = z
   .string()
   .min(1)
@@ -38,6 +48,8 @@ const VoiceTargetSetting = z
     toggle: Combo.optional(),
     /** Pressed after recording stops, e.g. Return if the app doesn't send by itself. */
     after: z.array(Combo).default([]),
+    /** Optional wait (ms) between stopping recording and pressing `after` keys. */
+    after_delay_ms: z.number().int().min(0).optional(),
     /** Pressed to throw the recording away when it was a command for voxwm. */
     cancel: z.array(Combo).default(["Escape"]),
   })
@@ -104,16 +116,7 @@ export const ConfigSchema = z.object({
       /** Fuse.js threshold for tab titles: 0 exact … 1 anything. */
       fuzzy_threshold: z.number().min(0).max(1).default(0.4),
       /** Embedding model for tabs the fuzzy match misses ("my email" → Gmail). Left out: off. */
-      embedding: z
-        .object({
-          url: z.string().url().optional(),
-          model: z.string().min(1),
-          min_similarity: z.number().min(-1).max(1).default(0.2),
-          min_margin: z.number().min(0).max(1).default(0.05),
-          timeout_ms: Millis.default(5_000),
-        })
-        .strict()
-        .optional(),
+      embedding: EmbeddingSettings.optional(),
       /** Chromium's remote debugging address, for clicking page elements by name. Left out: off. */
       cdp_url: z.string().url().optional(),
     })
@@ -141,6 +144,79 @@ export const ConfigSchema = z.object({
           /** Last lines of output under the focused terminal, and under the others. */
           output_lines: z.number().int().min(0).default(10),
           other_output_lines: z.number().int().min(0).default(3),
+        })
+        .strict()
+        .prefault({}),
+      /** Open agent sessions and conversations (Claude Code, Claude Desktop, and future providers). */
+      sessions: z
+        .object({
+          enabled: z.boolean().default(true),
+          /** Fuse.js threshold for session titles: 0 exact … 1 anything. */
+          fuzzy_threshold: z.number().min(0).max(1).default(0.4),
+          /** Maximum sessions listed per provider in the planner's view. */
+          per_provider: z.number().int().min(0).default(12),
+          /** Embedding model for descriptions sharing no words with the title; defaults to browser.embedding. */
+          embedding: EmbeddingSettings.optional(),
+          claude_code: z
+            .object({
+              enabled: z.boolean().default(true),
+              /** Folder holding Claude Code's `<pid>.json` session files; `~` expands. */
+              dir: z.string().min(1).default("~/.claude/sessions"),
+            })
+            .strict()
+            .prefault({}),
+          claude_desktop: z
+            .object({
+              enabled: z.boolean().default(true),
+              /** Folder holding Claude's `<pid>.json` live session files; `~` expands. */
+              dir: z.string().min(1).default("~/.claude/sessions"),
+              /** Folder holding Claude Desktop's `os-entry-points.json` and `claude-code-sessions/`; `~` expands. */
+              config_dir: z.string().min(1).default("~/.config/Claude"),
+              /** Maximum sessions listed under Claude Desktop (running first, then recent). */
+              limit: z.number().int().min(1).default(8),
+              /** Command invoked with the `claude://code/continue` deep link. */
+              command: z.string().min(1).default("claude-desktop"),
+            })
+            .strict()
+            .prefault({}),
+          gemini_cli: z
+            .object({
+              enabled: z.boolean().default(true),
+              /** Folder holding Gemini CLI's `projects.json` and `tmp/<slug>/chats/`; `~` expands. */
+              dir: z.string().min(1).default("~/.gemini"),
+            })
+            .strict()
+            .prefault({}),
+          agy: z
+            .object({
+              enabled: z.boolean().default(true),
+              /** Folder holding agy's `conversation_summaries.db` and `presence/`; `~` expands. */
+              dir: z.string().min(1).default("~/.gemini/antigravity-cli"),
+            })
+            .strict()
+            .prefault({}),
+          antigravity_desktop: z
+            .object({
+              enabled: z.boolean().default(true),
+              /** Folder holding Antigravity Desktop's `conversation_summaries.db` and `annotations/`; `~` expands. */
+              dir: z.string().min(1).default("~/.gemini/antigravity"),
+              /** Folder holding Antigravity project definitions (`<project_id>.json`); `~` expands. */
+              projects_dir: z.string().min(1).default("~/.gemini/config/projects"),
+              /** Window app ids or X11 classes for Antigravity Desktop. */
+              apps: z.array(z.string().min(1)).default(["antigravity-app", "antigravity"]),
+              /** Maximum recent conversations listed from SQLite. */
+              limit: z.number().int().min(1).default(8),
+              /** Shortcut that opens Antigravity's conversation picker. */
+              picker_key: Combo.default("ctrl+k"),
+              /** Wait (ms) after focusing the window before opening the picker. */
+              focus_delay_ms: z.number().int().min(0).default(100),
+              /** Wait (ms) after opening the picker before typing the conversation title. */
+              picker_delay_ms: z.number().int().min(0).default(250),
+              /** Wait (ms) after typing the title before pressing Return. */
+              picker_submit_delay_ms: z.number().int().min(0).default(150),
+            })
+            .strict()
+            .prefault({}),
         })
         .strict()
         .prefault({}),
@@ -177,6 +253,24 @@ export const ConfigSchema = z.object({
           // Its dictation only fills in the message box; Enter sends it.
           after: ["Return"],
           cancel: ["Escape"],
+        },
+        // Antigravity CLI (`agy`): F5 toggles built-in dictation; wait for "Finishing up..." before Return submits.
+        {
+          name: "Antigravity CLI",
+          terminal_programs: ["agy"],
+          toggle: "F5",
+          after: ["Return"],
+          after_delay_ms: 1_000,
+          cancel: ["Escape"],
+        },
+        // Antigravity Desktop: Ctrl+M toggles streaming dictation; Return awaits finalization and sends.
+        // Escape only blurs the composer without stopping recording, so Ctrl+M cancels.
+        {
+          name: "Antigravity",
+          apps: ["antigravity-app", "antigravity"],
+          toggle: "ctrl+m",
+          after: ["Return"],
+          cancel: ["ctrl+m"],
         },
       ]),
     })

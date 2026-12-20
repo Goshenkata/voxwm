@@ -38,6 +38,34 @@ export function parseConfig(raw: unknown, source = "config"): Config {
   return {
     ...config,
     vad: { ...config.vad, model: expandHome(config.vad.model) },
+    integrations: {
+      ...config.integrations,
+      sessions: {
+        ...config.integrations.sessions,
+        claude_code: {
+          ...config.integrations.sessions.claude_code,
+          dir: expandHome(config.integrations.sessions.claude_code.dir),
+        },
+        claude_desktop: {
+          ...config.integrations.sessions.claude_desktop,
+          dir: expandHome(config.integrations.sessions.claude_desktop.dir),
+          config_dir: expandHome(config.integrations.sessions.claude_desktop.config_dir),
+        },
+        gemini_cli: {
+          ...config.integrations.sessions.gemini_cli,
+          dir: expandHome(config.integrations.sessions.gemini_cli.dir),
+        },
+        agy: {
+          ...config.integrations.sessions.agy,
+          dir: expandHome(config.integrations.sessions.agy.dir),
+        },
+        antigravity_desktop: {
+          ...config.integrations.sessions.antigravity_desktop,
+          dir: expandHome(config.integrations.sessions.antigravity_desktop.dir),
+          projects_dir: expandHome(config.integrations.sessions.antigravity_desktop.projects_dir),
+        },
+      },
+    },
     log: config.log.file ? { ...config.log, file: expandHome(config.log.file) } : config.log,
   };
 }
