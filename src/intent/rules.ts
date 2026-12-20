@@ -9,7 +9,7 @@ import type { Direction } from "../core/types.ts";
 import { normalizeText, parseNumber } from "./normalize.ts";
 import { SHORTCUTS } from "./shortcuts.ts";
 import type { ControlCommand, Intent, ResolveContext, Resolver, Utterance } from "./types.ts";
-import { findWindow } from "./windows.ts";
+import { findAppWindow } from "./windows.ts";
 
 type Build = (
   match: RegExpExecArray,
@@ -57,7 +57,9 @@ async function windowTarget(
   ctx: ResolveContext,
 ): Promise<{ window?: string } | undefined> {
   if (words === undefined || FOCUSED.test(words)) return {};
-  const match = findWindow(words, (await ctx.snapshot()).windows, { preferFocused: true });
+  const match = findAppWindow(words, (await ctx.snapshot()).windows, ctx.apps, {
+    preferFocused: true,
+  });
   if (!match) return undefined;
   return match.focused ? {} : { window: match.app || match.title };
 }
@@ -365,7 +367,7 @@ export const BUILTIN_RULES: readonly Rule[] = [
     id: "focus-window",
     pattern: /^(?:focus|switch to|go to|show|bring up) (.+)$/,
     build: async (m, u, ctx) => {
-      const window = findWindow(m[1] ?? "", (await ctx.snapshot()).windows);
+      const window = findAppWindow(m[1] ?? "", (await ctx.snapshot()).windows, ctx.apps);
       return window
         ? plan(u, { action: "focus_window", query: window.app || window.title })
         : undefined;

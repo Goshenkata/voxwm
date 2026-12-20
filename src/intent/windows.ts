@@ -1,3 +1,4 @@
+import type { AppCatalog } from "../apps/catalog.ts";
 import type { WindowInfo } from "../desktop/types.ts";
 
 const norm = (s: string) =>
@@ -41,4 +42,24 @@ export function findWindow(
     }
   }
   return best;
+}
+
+/**
+ * Like findWindow, but a name that means an app ("the terminal", "my browser") first finds that
+ * app's windows (kitty, firefox), then falls back to matching window names and titles.
+ */
+export function findAppWindow(
+  query: string,
+  windows: readonly WindowInfo[],
+  apps: Pick<AppCatalog, "windowNames">,
+  options: { preferFocused?: boolean } = {},
+): WindowInfo | undefined {
+  const name = norm(query)
+    .replace(/^(?:the|my|a)\s+/, "")
+    .replace(/\s+(?:window|app)$/, "");
+  for (const candidate of apps.windowNames(name)) {
+    const window = findWindow(candidate, windows, options);
+    if (window) return window;
+  }
+  return findWindow(query, windows, options);
 }

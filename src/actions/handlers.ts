@@ -10,7 +10,7 @@ import type { Desktop, WindowInfo } from "../desktop/types.ts";
 import { onWindow, wmCommands } from "../desktop/wm-commands.ts";
 import { describeWindows } from "../intent/describe.ts";
 import type { DesktopSnapshot } from "../intent/types.ts";
-import { findWindow } from "../intent/windows.ts";
+import { findAppWindow } from "../intent/windows.ts";
 import { launchDetached } from "../util/process.ts";
 import type { ElementLocator } from "../vision/locator.ts";
 import { formatCombo, type KeyCombo, parseCombo } from "./keys.ts";
@@ -87,7 +87,9 @@ function parsed(combos: readonly string[]): KeyCombo[] {
  */
 async function targetId(query: string | undefined, c: ActionContext): Promise<number | undefined> {
   if (query === undefined) return undefined;
-  const window = findWindow(query, (await c.snapshot()).windows, { preferFocused: true });
+  const window = findAppWindow(query, (await c.snapshot()).windows, c.apps, {
+    preferFocused: true,
+  });
   if (!window) throw new Error(`no open window matches "${query}"`);
   return window.id;
 }
@@ -141,7 +143,7 @@ export const actionHandlers: ActionHandlers = {
     describe: (s) => `focus ${s.query}`,
     risk: safe,
     run: async (s, c) => {
-      const window = findWindow(s.query, (await c.snapshot()).windows);
+      const window = findAppWindow(s.query, (await c.snapshot()).windows, c.apps);
       if (!window) throw new Error(`no open window matches "${s.query}"`);
       await c.desktop.wm.command(wmCommands.focusWindow(window.id), c.signal);
     },

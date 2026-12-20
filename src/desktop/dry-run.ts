@@ -16,6 +16,7 @@ export function dryRunDesktop(real: Desktop, log: DryRunLog): Desktop {
       windows: (signal) => real.wm.windows(signal),
       workspaces: (signal) => real.wm.workspaces(signal),
       focusedOutput: (signal) => real.wm.focusedOutput(signal),
+      variables: (signal) => real.wm.variables(signal),
       command: async (command) => log(`wm: ${command}`),
     },
     keyboard: {

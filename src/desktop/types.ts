@@ -36,6 +36,8 @@ export interface WindowManager {
   workspaces(signal?: AbortSignal): Promise<WorkspaceInfo[]>;
   /** The output (monitor) showing the focused workspace. */
   focusedOutput(signal?: AbortSignal): Promise<OutputInfo>;
+  /** The `set $name value` variables in the window manager's config. */
+  variables(signal?: AbortSignal): Promise<Readonly<Record<string, string>>>;
 }
 
 export interface Keyboard {

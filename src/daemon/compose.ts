@@ -8,6 +8,7 @@ import pino, { type Logger } from "pino";
 import { Executor } from "../actions/executor.ts";
 import { actionHandlers } from "../actions/handlers.ts";
 import { type AppCatalog, DesktopAppCatalog } from "../apps/catalog.ts";
+import { systemApps, xdgDefaultBrowser } from "../apps/roles.ts";
 import { PipeWireSource } from "../audio/pipewire.ts";
 import { SileroVad } from "../audio/silero.ts";
 import { createBrowserServices, dryRunBrowser } from "../browser/services.ts";
@@ -50,7 +51,12 @@ export async function createCommandParts(
   desktop: Desktop,
   browser: BrowserServices = createBrowserServices(config),
 ) {
-  const apps: AppCatalog = await DesktopAppCatalog.load(config.apps);
+  // The desktop's own terminal and browser, unless the settings name others.
+  const roles = await systemApps({
+    wmVariables: (signal) => desktop.wm.variables(signal),
+    defaultBrowser: xdgDefaultBrowser,
+  });
+  const apps: AppCatalog = await DesktopAppCatalog.load({ ...roles, ...config.apps });
   const plannerOllama = new OllamaClient(
     modelUrl(config.planner, config),
     config.ollama.keep_alive,

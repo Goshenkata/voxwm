@@ -33,6 +33,7 @@ export function fakeDesktop(windows: WindowInfo[] = []) {
       windows: async () => windows,
       workspaces: async () => WORKSPACES,
       focusedOutput: async () => ({ name: "DP-4", rect }),
+      variables: async () => ({ term: "kitty -1" }),
     },
     keyboard: {
       press: async (combos) => void calls.push(`key: ${combos.map(formatCombo).join(" ")}`),
@@ -59,6 +60,7 @@ export function fakeApps(names: string[] = ["Firefox", "Chromium", "kitty"]) {
   const apps: AppCatalog = {
     find: (q) => entries.find((e) => e.name.toLowerCase() === q.toLowerCase().trim()),
     names: () => names,
+    windowNames: (q) => (/^(?:the |my )?terminal$/.test(q) ? ["kitty"] : []),
     launch: (app) => void launched.push(app.name),
   };
   return { apps, launched };

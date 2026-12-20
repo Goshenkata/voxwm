@@ -4,6 +4,7 @@
  * in `window_properties.class`.
  */
 import { z } from "zod";
+import { parseWmVariables } from "../apps/roles.ts";
 import type { Rect } from "../core/types.ts";
 import { run } from "../util/process.ts";
 import type { OutputInfo, WindowInfo, WindowManager, WorkspaceInfo } from "./types.ts";
@@ -15,6 +16,7 @@ const RectSchema = z.object({
   height: z.number(),
 });
 
+const ConfigReply = z.object({ config: z.string() });
 const CommandReply = z.array(z.object({ success: z.boolean(), error: z.string().optional() }));
 
 const WorkspaceReply = z.array(
@@ -106,6 +108,11 @@ export class I3CompatibleWindowManager implements WindowManager {
     const out = await run(this.msg, [command], signal ? { signal } : {});
     const failed = CommandReply.parse(JSON.parse(out.toString())).find((r) => !r.success);
     if (failed) throw new Error(`${this.name} refused "${command}": ${failed.error ?? "unknown"}`);
+  }
+
+  async variables(signal?: AbortSignal): Promise<Readonly<Record<string, string>>> {
+    const { config } = await this.query("get_config", ConfigReply, signal);
+    return parseWmVariables(config);
   }
 
   async windows(signal?: AbortSignal): Promise<WindowInfo[]> {

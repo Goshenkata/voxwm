@@ -12,6 +12,10 @@ export interface AppEntry {
   readonly id: string;
   readonly name: string;
   readonly keywords: readonly string[];
+  /** For an alias of a desktop entry: that entry's id. */
+  readonly desktopId?: string;
+  /** StartupWMClass: the class (X11) or app id (Wayland) its windows carry, if the entry says. */
+  readonly windowClass?: string;
   readonly launch:
     | { readonly kind: "desktop"; readonly path: string }
     | { readonly kind: "command"; readonly argv: readonly string[] };
@@ -21,6 +25,11 @@ export interface AppCatalog {
   find(query: string): AppEntry | undefined;
   /** Display names, for the planner's context. */
   names(): string[];
+  /**
+   * Names the windows of the app called `query` may carry ("terminal" → "kitty"), for finding an
+   * open window by role or app name; empty when no app is called that.
+   */
+  windowNames(query: string): string[];
   launch(app: AppEntry): void;
 }
 
@@ -50,7 +59,14 @@ export function parseDesktopEntry(id: string, path: string, text: string): AppEn
   const keywords = [fields.get("GenericName") ?? "", ...(fields.get("Keywords") ?? "").split(";")]
     .map((k) => k.trim())
     .filter(Boolean);
-  return { id, name, keywords, launch: { kind: "desktop", path } };
+  const windowClass = fields.get("StartupWMClass");
+  return {
+    id,
+    name,
+    keywords,
+    ...(windowClass ? { windowClass } : {}),
+    launch: { kind: "desktop", path },
+  };
 }
 
 function applicationDirs(env: NodeJS.ProcessEnv): string[] {
@@ -90,7 +106,7 @@ export class DesktopAppCatalog implements AppCatalog {
     for (const [alias, target] of Object.entries(aliases)) {
       if (typeof target === "string") {
         const entry = byId.get(target.endsWith(".desktop") ? target : `${target}.desktop`);
-        if (entry) aliasEntries.push({ ...entry, id: alias, name: alias });
+        if (entry) aliasEntries.push({ ...entry, id: alias, name: alias, desktopId: entry.id });
       } else {
         aliasEntries.push({
           id: alias,
@@ -124,6 +140,19 @@ export class DesktopAppCatalog implements AppCatalog {
 
   names(): string[] {
     return [...new Set(this.#apps.map((a) => a.name))];
+  }
+
+  windowNames(query: string): string[] {
+    const app = this.find(query);
+    if (!app) return [];
+    const stem = (id: string) => id.replace(/\.desktop$/, "");
+    const names = [
+      app.windowClass,
+      app.desktopId && stem(app.desktopId),
+      app.launch.kind === "command" ? app.launch.argv[0]?.split("/").at(-1) : stem(app.id),
+      app.name,
+    ];
+    return [...new Set(names.filter((n): n is string => Boolean(n)).map((n) => n.toLowerCase()))];
   }
 
   launch(app: AppEntry): void {

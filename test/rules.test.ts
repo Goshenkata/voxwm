@@ -168,3 +168,15 @@ describe("browser rules", () => {
       { action: "focus_workspace", workspace: 3 },
     ]));
 });
+
+describe("apps by role", () => {
+  const withKitty = [...windows, windowInfo({ id: 9, app: "kitty", title: "~", workspace: "4" })];
+  const stepsIn = async (raw: string) => {
+    const intent = await resolver.resolve(toUtterance(raw), resolveContext(withKitty));
+    return intent?.kind === "plan" ? intent.plan.steps : undefined;
+  };
+  it("closes the terminal by its role", async () =>
+    expect(await stepsIn("close the terminal")).toEqual([
+      { action: "window", op: "close", window: "kitty" },
+    ]));
+});

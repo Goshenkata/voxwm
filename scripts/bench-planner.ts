@@ -55,6 +55,7 @@ const apps: AppCatalog = {
   },
   names: () => appNames,
   launch: () => {},
+  windowNames: () => [],
 };
 
 type Check = (steps: readonly Step[]) => boolean;
