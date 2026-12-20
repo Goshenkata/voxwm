@@ -134,6 +134,8 @@ program
   .action(async (words: string[]) => {
     const { planText } = await import("./daemon/tools.ts");
     console.log(JSON.stringify(await planText(words.join(" ")), null, 2));
+    // A connection to Chromium's debugging port would otherwise keep this one-shot command alive.
+    process.exit(0);
   });
 
 program
@@ -142,6 +144,7 @@ program
   .action(async () => {
     const { viewText } = await import("./daemon/tools.ts");
     console.log(await viewText());
+    process.exit(0);
   });
 
 program

@@ -90,6 +90,9 @@ const DESTRUCTIVE_COMBOS = new Set(
   }),
 );
 
+/** How long a player gets to react to a key press or an unmute before its state is read again. */
+const MEDIA_SETTLE_MS = 600;
+
 const isEnter = (combo: KeyCombo) => combo.modifiers.length === 0 && combo.key === "Return";
 
 /** Back and forward outside the extension: browsers, file managers and most editors. */
@@ -503,8 +506,24 @@ export const actionHandlers: ActionHandlers = {
       const focused = (await c.snapshot()).focused;
       const name = focused && browserOfApp(focused.app);
       if (name && c.browser.media.handles(name)) {
+        const media = c.browser.media;
+        /** Presses the player's play key, a real key press the browser lets start media. */
+        const playByKey = async (refusal: MediaError) => {
+          await c.desktop.keyboard.press([media.keys.toggle], c.signal);
+          await sleep(MEDIA_SETTLE_MS, c.signal);
+          if ((await media.state(name, c.signal)).status !== "playing") throw refusal;
+        };
         try {
-          const outcome = await c.browser.media.command(name, s.op, s.seconds, c.signal);
+          // Unmuting a video the browser let play only because it was muted pauses it (Firefox).
+          const before = s.op === "unmute" ? await media.state(name, c.signal) : undefined;
+          const outcome = await media.command(name, s.op, s.seconds, c.signal);
+          if (outcome === "done" && before?.status === "playing") {
+            await sleep(MEDIA_SETTLE_MS, c.signal);
+            if ((await media.state(name, c.signal)).status === "paused")
+              await playByKey(
+                new MediaError("unmuting paused the video, and its play key didn't resume it"),
+              );
+          }
           if (outcome === "done") return;
           if (outcome === "no-handler" && (s.op === "next" || s.op === "previous")) {
             // The page's own player keys (YouTube's Shift+N), since it set no media session handler.
@@ -512,8 +531,12 @@ export const actionHandlers: ActionHandlers = {
             return;
           }
         } catch (error) {
-          // A refusal (blocked autoplay) is the answer; an unreachable page falls back to the keys.
-          if (c.signal.aborted || error instanceof MediaError) throw error;
+          if (c.signal.aborted) throw error;
+          // Blocked autoplay: try the player's own key; if that doesn't start it, the refusal stands.
+          if (error instanceof MediaError && (s.op === "play" || s.op === "toggle"))
+            return await playByKey(error);
+          // Other refusals are the answer; an unreachable page falls back to the system keys.
+          if (error instanceof MediaError) throw error;
         }
       }
       if (s.op === "seek") throw new Error("there is no video or audio to seek in");

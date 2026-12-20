@@ -99,7 +99,10 @@ function voxwmPage({ op, target, limit = 60, action }) {
       "combobox",
     ].map((role) => `[role="${role}"]`),
   ].join(",");
-  const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+  const clean = (s) =>
+    String(s ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
   const shown = (el) => {
     const box = el.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return false;
@@ -114,7 +117,12 @@ function voxwmPage({ op, target, limit = 60, action }) {
     const out = [];
     const ids = el.getAttribute("aria-labelledby");
     if (ids)
-      out.push(ids.split(/\s+/).map((id) => document.getElementById(id)?.innerText ?? "").join(" "));
+      out.push(
+        ids
+          .split(/\s+/)
+          .map((id) => document.getElementById(id)?.innerText ?? "")
+          .join(" "),
+      );
     out.push(el.getAttribute("aria-label"));
     if (el.labels) for (const label of el.labels) out.push(label.innerText);
     out.push(el.innerText);
@@ -147,7 +155,7 @@ function voxwmPage({ op, target, limit = 60, action }) {
     return el.tagName.toLowerCase();
   };
   // Never a password's value.
-  const valueOf = (el) => {
+  const fieldValue = (el) => {
     if (el.tagName === "SELECT") return el.selectedOptions[0]?.text ?? "";
     if (el.tagName === "TEXTAREA") return el.value;
     const plain = ["text", "search", "email", "url", "tel", "number"];
@@ -171,11 +179,12 @@ function voxwmPage({ op, target, limit = 60, action }) {
     const keep = new Set();
     for (const { el } of ordered) {
       const name = (names(el)[0] ?? "").slice(0, 60);
-      const value = clean(valueOf(el)).slice(0, 60);
+      const value = clean(fieldValue(el)).slice(0, 60);
       if (!name && !value) continue;
       const ref = items.length + 1;
       // Only touch the page where the number changed, so repeated views don't churn the DOM.
-      if (el.getAttribute("data-voxwm-ref") !== String(ref)) el.setAttribute("data-voxwm-ref", String(ref));
+      if (el.getAttribute("data-voxwm-ref") !== String(ref))
+        el.setAttribute("data-voxwm-ref", String(ref));
       keep.add(el);
       items.push({ ref, role: roleOf(el), name, value });
       if (items.length >= limit) break;
@@ -207,7 +216,7 @@ function voxwmPage({ op, target, limit = 60, action }) {
 
   if (op === "act") {
     const el = document.querySelector(`[data-voxwm-ref="${Number(action?.ref)}"]`);
-    if (!el || !el.isConnected || !shown(el)) return { ok: false, stale: true };
+    if (!el?.isConnected || !shown(el)) return { ok: false, stale: true };
     const fail = (error) => ({ ok: false, error });
     switch (action.kind) {
       case "click":
@@ -224,7 +233,10 @@ function voxwmPage({ op, target, limit = 60, action }) {
               ? HTMLInputElement.prototype
               : null;
         el.focus();
-        if (proto && !["checkbox", "radio", "button", "submit", "reset", "image"].includes(el.type)) {
+        if (
+          proto &&
+          !["checkbox", "radio", "button", "submit", "reset", "image"].includes(el.type)
+        ) {
           // The native setter, so frameworks that track the value notice the change.
           Object.getOwnPropertyDescriptor(proto, "value").set.call(el, action.text);
           el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -240,9 +252,12 @@ function voxwmPage({ op, target, limit = 60, action }) {
         const want = clean(action.option).toLowerCase();
         const options = [...el.options];
         const option =
-          options.find((o) => clean(o.text).toLowerCase() === want || o.value.toLowerCase() === want) ??
           options.find(
-            (o) => clean(o.text).toLowerCase().includes(want) || o.value.toLowerCase().includes(want),
+            (o) => clean(o.text).toLowerCase() === want || o.value.toLowerCase() === want,
+          ) ??
+          options.find(
+            (o) =>
+              clean(o.text).toLowerCase().includes(want) || o.value.toLowerCase().includes(want),
           );
         if (!option)
           return fail(
@@ -456,9 +471,7 @@ async function navigateHistory({ direction, count = 1 }) {
   let taken = 0;
   for (; taken < times; taken++) {
     try {
-      await accepted(
-        direction === "back" ? api.tabs.goBack(tab.id) : api.tabs.goForward(tab.id),
-      );
+      await accepted(direction === "back" ? api.tabs.goBack(tab.id) : api.tabs.goForward(tab.id));
     } catch (error) {
       if (taken === 0) throw error;
       break;

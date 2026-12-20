@@ -13,6 +13,7 @@ describe("settings", () => {
     expect(parseConfig(raw).browser.media).toEqual({
       next_key: "shift+n",
       previous_key: "shift+p",
+      play_key: "k",
     });
     expect(() =>
       parseConfig({ ...raw, browser: { ...raw.browser, media: { next_key: "nope nope" } } }),

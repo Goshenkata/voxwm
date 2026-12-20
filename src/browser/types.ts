@@ -190,8 +190,11 @@ export interface MediaControl {
     seconds: number | undefined,
     signal: AbortSignal,
   ): Promise<MediaOutcome>;
-  /** Keys the page's own player listens for, used when it has no media session handler. */
-  readonly keys: Readonly<Record<"next" | "previous", KeyCombo>>;
+  /**
+   * Keys the page's own player listens for: next/previous when it has no media session handler,
+   * toggle (play/pause) when the browser blocks a script's play().
+   */
+  readonly keys: Readonly<Record<"next" | "previous" | "toggle", KeyCombo>>;
 }
 
 /** The window-manager class of each browser, as i3 and Sway report it. */
@@ -234,5 +237,9 @@ export const NO_MEDIA: MediaControl = {
   handles: () => false,
   state: async () => NO_MEDIA_STATE,
   command: async () => "no-media",
-  keys: { next: { modifiers: ["shift"], key: "n" }, previous: { modifiers: ["shift"], key: "p" } },
+  keys: {
+    next: { modifiers: ["shift"], key: "n" },
+    previous: { modifiers: ["shift"], key: "p" },
+    toggle: { modifiers: [], key: "k" },
+  },
 };
