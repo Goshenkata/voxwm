@@ -34,11 +34,19 @@ export class UtteranceSegmenter {
   private silenceFrames = 0;
   private started = false;
 
-  private readonly options: SegmenterOptions;
+  private readonly base: SegmenterOptions;
+  private options: SegmenterOptions;
 
   constructor(options: SegmenterOptions) {
+    this.base = options;
     this.options = options;
     this.negThreshold = Math.max(0.01, options.threshold - 0.15);
+  }
+
+  /** Changes when the current and later utterances end (longer pauses for dictation); no
+   * argument goes back to the settings. */
+  setEndpointing(overrides?: Partial<Pick<SegmenterOptions, "minSilenceMs" | "maxUtteranceMs">>) {
+    this.options = { ...this.base, ...overrides };
   }
 
   get inSpeech(): boolean {

@@ -95,11 +95,14 @@ Workspace 9 (current):
   "run that again with sudo" work, and "quit vim" presses Escape and types `:q` instead of
   closing the terminal. Needs kitty's remote control, see [kitty setup](#kitty-setup).
 
-- **Dictation (Claude Desktop, Claude Code):** while a chat window is focused, what you say is
-  typed into it and sent. Start with the command word to control the desktop instead:
-  "computer, go to workspace 2". "stop", "stop listening" and voxwm's own yes/no still work.
-  Which windows take dictation is the settings' `dictation` section: app ids (`com.anthropic.Claude`)
-  and programs running in a terminal (`claude`, found through the kitty integration).
+- **Chat windows with their own voice input (Claude Code):** voxwm doesn't type or act on what
+  you say there. When you start talking it holds Claude Code's push-to-talk key (Space), and lets
+  go when you stop (after a 1.2 s pause), so Claude records and transcribes it itself. With
+  `"voice": {"autoSubmit": true}` in `~/.claude/settings.json` Claude sends it. Start with the
+  command word to control the desktop instead, "computer, go to workspace 2": voxwm presses
+  Escape to throw Claude's recording away and runs the command. "stop listening" works too.
+  Other apps go in the settings' `dictation.targets`, with a key to hold or to press at start
+  and stop.
 
 Limits are in the settings' `integrations` section. Terminal output goes to the local Ollama
 model only, but it is in the prompt, so anything printed in a terminal (a token, a password

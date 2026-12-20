@@ -48,6 +48,9 @@ export interface WindowManager {
 export interface Keyboard {
   press(combos: readonly KeyCombo[], signal?: AbortSignal): Promise<void>;
   type(text: string, signal?: AbortSignal): Promise<void>;
+  /** Holds a combo down (the app sees key repeat) until `release`. */
+  hold(combo: KeyCombo, signal?: AbortSignal): Promise<void>;
+  release(combo: KeyCombo, signal?: AbortSignal): Promise<void>;
 }
 
 export interface Pointer {

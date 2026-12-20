@@ -13,6 +13,7 @@ import type { BrowserServices } from "../browser/types.ts";
 import type { Config } from "../config/schema.ts";
 import { errorMessage, isAbortLike } from "../core/types.ts";
 import type { Desktop } from "../desktop/types.ts";
+import type { VoiceTargets } from "../integrations/dictation.ts";
 import { isNoise, toUtterance } from "../intent/normalize.ts";
 import { type IntentRouter, lazySnapshot } from "../intent/router.ts";
 import { matchControl } from "../intent/rules.ts";
@@ -22,6 +23,7 @@ import type { ControlTarget } from "../ipc/server.ts";
 import type { Phase, Status } from "../status/status.ts";
 import type { Transcriber } from "../stt/types.ts";
 import type { Notifier } from "../ui/notifier.ts";
+import { Handoff } from "./handoff.ts";
 import { runRounds } from "./rounds.ts";
 
 export interface DaemonDeps {
@@ -31,6 +33,8 @@ export interface DaemonDeps {
   readonly vad: VoiceDetector;
   readonly transcriber: Transcriber;
   readonly router: IntentRouter;
+  /** Chat windows with their own voice input, which voxwm starts and stops instead of acting. */
+  readonly voice: Pick<VoiceTargets, "voiceTarget">;
   readonly apps: AppCatalog;
   readonly browser: BrowserServices;
   readonly notifier: Notifier;
@@ -47,6 +51,8 @@ export class VoxDaemon implements ControlTarget {
   readonly #deps: DaemonDeps;
   readonly #events = new EventEmitter();
   readonly #segmenter: UtteranceSegmenter;
+  /** Started when speech starts in a chat window with its own voice input. */
+  #handoff: Promise<Handoff | undefined> | undefined;
   readonly #executor: Executor;
   #status: Status = { phase: "off", updatedAt: Date.now() };
   #stream: AudioStream | undefined;
@@ -134,6 +140,8 @@ export class VoxDaemon implements ControlTarget {
     this.#stream = undefined;
     await stream.close();
     await this.#listening;
+    // Never leave an app's push-to-talk key held down.
+    await (await this.#takeHandoff())?.cancel().catch((error) => this.#handoffFailed(error));
     this.#segmenter.reset();
     this.#deps.log.info("microphone closed");
     this.#settle();
@@ -162,17 +170,59 @@ export class VoxDaemon implements ControlTarget {
 
   #onSegment(event: SegmenterEvent): void {
     const idle = !this.#job && !this.#confirmation;
-    if (event.type === "speech-start" && idle) this.#setStatus("hearing");
-    if (event.type === "discarded" && idle) this.#settle();
+    if (event.type === "speech-start" && idle) {
+      this.#setStatus("hearing");
+      this.#handoff = this.#startHandoff();
+    }
+    if (event.type === "discarded") {
+      const handoff = this.#takeHandoff();
+      void handoff.then((h) => h?.cancel()).catch((error) => this.#handoffFailed(error));
+      if (idle) this.#settle();
+    }
     if (event.type === "utterance") {
       this.#deps.log.debug({ ms: event.durationMs }, "utterance");
+      const handoff = this.#takeHandoff();
       this.#transcriptions = this.#transcriptions
-        .then(() => this.#transcribe(event.audio))
+        .then(() => this.#transcribe(event.audio, handoff))
         .catch((error) => this.#deps.log.error({ err: error }, "utterance failed"));
     }
   }
 
-  async #transcribe(audio: Float32Array): Promise<void> {
+  /**
+   * Speech started: if the focused window has its own voice input (Claude), start it, so the app
+   * records and transcribes. Waits a little longer for pauses while it's on.
+   */
+  async #startHandoff(): Promise<Handoff | undefined> {
+    const signal = AbortSignal.timeout(1_500);
+    const focused = (await this.#deps.desktop.wm.windows(signal)).find((w) => w.focused);
+    const target = focused && (await this.#deps.voice.voiceTarget(focused, signal));
+    if (!target) return undefined;
+    const handoff = new Handoff(target, this.#deps.desktop.keyboard);
+    const { pause_ms, max_ms } = this.#deps.config.dictation;
+    this.#segmenter.setEndpointing({ minSilenceMs: pause_ms, maxUtteranceMs: max_ms });
+    await handoff.start();
+    this.#deps.log.info({ target: target.name }, "handed off");
+    this.#setStatus("acting", `${target.name} is listening`);
+    return handoff;
+  }
+
+  /** The current speech's hand-off (if any), detached so the next speech starts afresh. */
+  #takeHandoff(): Promise<Handoff | undefined> {
+    const handoff = (this.#handoff ?? Promise.resolve(undefined)).catch((error) => {
+      this.#handoffFailed(error);
+      return undefined;
+    });
+    this.#handoff = undefined;
+    this.#segmenter.setEndpointing();
+    return handoff;
+  }
+
+  #handoffFailed(error: unknown): void {
+    this.#deps.log.error({ err: error }, "hand-off failed");
+    this.#fail(`dictation: ${errorMessage(error)}`);
+  }
+
+  async #transcribe(audio: Float32Array, handoff?: Promise<Handoff | undefined>): Promise<void> {
     if (!this.#job && !this.#confirmation) this.#setStatus("transcribing");
     let raw: string;
     const started = performance.now();
@@ -184,6 +234,17 @@ export class VoxDaemon implements ControlTarget {
     }
     const utterance = toUtterance(raw, this.#commandWord);
     this.#deps.log.info({ raw, ms: Math.round(performance.now() - started) }, "heard");
+    const app = await handoff;
+    if (app) {
+      // The app heard it too. A command for voxwm ("computer, …", "stop listening") throws the
+      // app's recording away; anything else is the app's to send.
+      if (!utterance.addressed && !this.#isControl(utterance)) {
+        await app.finish().catch((error) => this.#handoffFailed(error));
+        this.#settle(`sent to ${app.target.name}`);
+        return;
+      }
+      await app.cancel().catch((error) => this.#handoffFailed(error));
+    }
     if (isNoise(utterance)) {
       if (!this.#job && !this.#confirmation) this.#settle();
       return;
@@ -197,11 +258,18 @@ export class VoxDaemon implements ControlTarget {
     return this.#deps.config.dictation.command_word;
   }
 
+  /** A command about voxwm itself; "yes"/"no" only while something is waiting for one. */
+  #isControl(utterance: Utterance): boolean {
+    const control = matchControl(utterance);
+    return (
+      control !== undefined &&
+      (this.#confirmation !== undefined || (control !== "yes" && control !== "no"))
+    );
+  }
+
   async #handleUtterance(utterance: Utterance): Promise<string> {
     const control = matchControl(utterance);
-    // "yes" with nothing to confirm may be an answer to a chat window, so it's not swallowed.
-    const unasked = (control === "yes" || control === "no") && !this.#confirmation;
-    if (control && !unasked) return this.#control(control);
+    if (control && this.#isControl(utterance)) return this.#control(control);
     if (this.#confirmation) return "waiting for yes or no";
     if (this.#job) {
       this.#flash(`busy, ignored "${utterance.text}"`);

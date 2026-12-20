@@ -2,7 +2,9 @@
  * The settings file, ~/.config/voxwm/config.yaml. Servers and models have no defaults in code: they
  * come from the file (first run copies config.example.yaml there). Tuning values have defaults.
  */
+
 import { z } from "zod";
+import { parseCombo } from "../actions/keys.ts";
 import { StepListSchema } from "../actions/schema.ts";
 
 const Url = z.url({ protocol: /^https?$/ });
@@ -16,6 +18,35 @@ const ModelEndpoint = z.object({
   num_ctx: z.number().int().min(1024).optional(),
   timeout_ms: Millis.default(30_000),
 });
+
+const Combo = z
+  .string()
+  .min(1)
+  .refine((text) => parseCombo(text) !== undefined, "not a key or key combo");
+
+/** One chat app's own dictation: which windows, and which keys start, send and cancel it. */
+const VoiceTargetSetting = z
+  .object({
+    name: z.string().min(1),
+    /** Window app ids or X11 classes ("com.anthropic.Claude"). */
+    apps: z.array(z.string().min(1)).optional(),
+    /** Programs running in a terminal ("claude"; needs a terminal integration, such as kitty's). */
+    terminal_programs: z.array(z.string().min(1)).optional(),
+    /** Held down while you speak (push-to-talk)… */
+    hold: Combo.optional(),
+    /** …or pressed once when you start and once when you stop. */
+    toggle: Combo.optional(),
+    /** Pressed after recording stops, e.g. Return if the app doesn't send by itself. */
+    after: z.array(Combo).default([]),
+    /** Pressed to throw the recording away when it was a command for voxwm. */
+    cancel: z.array(Combo).default(["Escape"]),
+  })
+  .strict()
+  .refine((t) => Boolean(t.hold) !== Boolean(t.toggle), "set either hold or toggle")
+  .refine(
+    (t) => Boolean(t.apps?.length || t.terminal_programs?.length),
+    "set apps or terminal_programs",
+  );
 
 export const ConfigSchema = z.object({
   audio: z
@@ -118,18 +149,26 @@ export const ConfigSchema = z.object({
     .prefault({}),
 
   /**
-   * Windows that take dictation: while one is focused, speech is typed into it and sent. Start
+   * Chat windows with their own voice input. While one is focused, voxwm starts its dictation
+   * when you start talking and stops it when you stop; the app records and transcribes. Start
    * with the command word to give voxwm a command there instead.
    */
   dictation: z
     .object({
       command_word: z.string().min(1).default("computer"),
-      /** Window app ids or X11 classes. */
-      apps: z.array(z.string().min(1)).default(["com.anthropic.Claude"]),
-      /** Programs running in a terminal (needs a terminal integration, such as kitty's). */
-      terminal_programs: z.array(z.string().min(1)).default(["claude"]),
-      /** Press Enter after the text. */
-      submit: z.boolean().default(true),
+      /** Pause that ends speech in a chat window (the app transcribes, so pauses can be longer). */
+      pause_ms: Millis.default(1_200),
+      /** Longest speech handed to an app in one go. */
+      max_ms: Millis.default(120_000),
+      targets: z.array(VoiceTargetSetting).default([
+        {
+          name: "Claude Code",
+          terminal_programs: ["claude"],
+          hold: "space",
+          after: [],
+          cancel: ["Escape"],
+        },
+      ]),
     })
     .strict()
     .prefault({}),

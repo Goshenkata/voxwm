@@ -2,11 +2,13 @@
  * The composition root: builds every part from the settings. The only file that picks concrete
  * classes; everything else depends on interfaces.
  */
+
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import pino, { type Logger } from "pino";
 import { Executor } from "../actions/executor.ts";
 import { actionHandlers } from "../actions/handlers.ts";
+import { parseCombo } from "../actions/keys.ts";
 import { type AppCatalog, DesktopAppCatalog } from "../apps/catalog.ts";
 import { systemApps, xdgDefaultBrowser } from "../apps/roles.ts";
 import { describeSystem, gatherSystemFacts } from "../apps/system.ts";
@@ -21,10 +23,9 @@ import { createDesktop } from "../desktop/backends.ts";
 import { dryRunDesktop } from "../desktop/dry-run.ts";
 import type { Desktop } from "../desktop/types.ts";
 import { BrowserIntegration } from "../integrations/browser.ts";
-import { AppDictation, TerminalProgramDictation } from "../integrations/dictation.ts";
+import { type VoiceTargetRule, VoiceTargets } from "../integrations/dictation.ts";
 import { KittenRemote, KittyIntegration } from "../integrations/kitty.ts";
 import { DesktopView } from "../integrations/view.ts";
-import { DictationResolver } from "../intent/dictation.ts";
 import { OllamaPlanner } from "../intent/planner.ts";
 import { IntentRouter } from "../intent/router.ts";
 import { BUILTIN_RULES, macroRules, RuleResolver } from "../intent/rules.ts";
@@ -73,15 +74,16 @@ export async function createCommandParts(
         }),
       ]
     : [];
-  const { dictation } = config;
+  const voice = new VoiceTargets(
+    config.dictation.targets.map((t) => voiceTargetRule(t)),
+    terminals,
+  );
   const view = new DesktopView([
     new BrowserIntegration(browser, {
       tabsPerWindow: tabsView.tabs_per_window,
       pageItems: tabsView.page_items,
     }),
     ...terminals,
-    new AppDictation(dictation.apps, dictation),
-    new TerminalProgramDictation(terminals, dictation.terminal_programs, dictation),
   ]);
   const system = describeSystem(
     await gatherSystemFacts({ windowManager: desktop.wm.name, apps: appTargets }),
@@ -91,7 +93,6 @@ export async function createCommandParts(
     config.ollama.keep_alive,
   );
   const resolvers: Resolver[] = [
-    new DictationResolver(view.integrations),
     new RuleResolver([...macroRules(config.macros), ...BUILTIN_RULES]),
   ];
   if (config.planner.enabled) {
@@ -118,7 +119,24 @@ export async function createCommandParts(
         },
       )
     : new DisabledLocator();
-  return { apps, router: new IntentRouter(resolvers), locator, browser, view, system };
+  return { apps, router: new IntentRouter(resolvers), locator, browser, view, system, voice };
+}
+
+/** A dictation target from the settings, with its key names parsed. */
+function voiceTargetRule(t: Config["dictation"]["targets"][number]): VoiceTargetRule {
+  const combo = (text: string) => {
+    const parsed = parseCombo(text);
+    if (!parsed) throw new Error(`dictation target "${t.name}": "${text}" is not a key`);
+    return parsed;
+  };
+  return {
+    name: t.name,
+    ...(t.apps ? { apps: t.apps } : {}),
+    ...(t.terminal_programs ? { terminalPrograms: t.terminal_programs } : {}),
+    trigger: t.hold ? { hold: combo(t.hold) } : { toggle: [combo(t.toggle ?? "")] },
+    after: t.after.map(combo),
+    cancel: t.cancel.map(combo),
+  };
 }
 
 export async function createDaemon(config: Config, options: ComposeOptions = {}) {
@@ -131,13 +149,14 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
   const browser = options.dryRun
     ? dryRunBrowser(realBrowser, (line) => log.info(`[dry run] ${line}`))
     : realBrowser;
-  const { apps, router, locator } = await createCommandParts(config, desktop, browser);
+  const { apps, router, locator, voice } = await createCommandParts(config, desktop, browser);
   const daemon = new VoxDaemon({
     config,
     desktop,
     apps,
     browser,
     router,
+    voice,
     log,
     audio: new PipeWireSource(config.audio.target),
     vad: await SileroVad.load(config.vad.model),

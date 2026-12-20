@@ -22,6 +22,8 @@ export function dryRunDesktop(real: Desktop, log: DryRunLog): Desktop {
     keyboard: {
       press: async (combos) => log(`key: ${combos.map(formatCombo).join(" ")}`),
       type: async (text) => log(`type: ${JSON.stringify(text)}`),
+      hold: async (combo) => log(`hold: ${formatCombo(combo)}`),
+      release: async (combo) => log(`release: ${formatCombo(combo)}`),
     },
     pointer: {
       moveTo: async (p) => log(`pointer: move to ${Math.round(p.x)},${Math.round(p.y)}`),

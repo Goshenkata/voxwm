@@ -1,12 +1,11 @@
 /**
- * Windows that take dictation: while one is focused, what you say is typed into it and sent
- * instead of being run as a command. Chat apps (Claude Desktop) are matched by their window's app
- * id, chat programs in a terminal (Claude Code) by the program running there. Which ones is in the
- * settings' `dictation` section.
+ * Chat windows with their own voice input (Claude Desktop, Claude Code). While one is focused,
+ * voxwm doesn't act on what you say: when you start talking it starts the app's own dictation
+ * (holds or presses its push-to-talk key), and when you stop it lets go, so the app records and
+ * transcribes itself. Which windows, and their keys, is the settings' `dictation` section.
  */
-import type { Plan } from "../actions/schema.ts";
+import type { KeyCombo } from "../actions/keys.ts";
 import type { WindowInfo } from "../desktop/types.ts";
-import type { Utterance } from "../intent/types.ts";
 import type { WindowIntegration } from "./types.ts";
 
 /** The program running in a terminal window, from a terminal integration. */
@@ -23,83 +22,61 @@ export interface TerminalInspector {
   program(window: WindowInfo, signal: AbortSignal): Promise<RunningProgram | undefined>;
 }
 
-export interface DictationOptions {
-  /** Press Enter after the text. */
-  readonly submit: boolean;
+/** How to drive one app's own dictation. */
+export interface VoiceTarget {
+  readonly name: string;
+  /** Held while you speak (push-to-talk), or pressed once to start and once to stop. */
+  readonly trigger: { readonly hold: KeyCombo } | { readonly toggle: readonly KeyCombo[] };
+  /** Pressed after recording stops, such as Return when the app doesn't send by itself. */
+  readonly after: readonly KeyCombo[];
+  /** Pressed to throw the recording away when what you said was a command for voxwm. */
+  readonly cancel: readonly KeyCombo[];
 }
 
-function dictationPlan(utterance: Utterance, target: string, { submit }: DictationOptions): Plan {
-  return {
-    steps: [{ action: "type", text: utterance.raw, submit }],
-    origin: "dictation",
-    request: `to ${target}: ${utterance.raw}`,
-  };
-}
-
-const lower = (names: readonly string[]) => new Set(names.map((n) => n.toLowerCase()));
-
-/** Apps whose windows take dictation, by app id or X11 class: "com.anthropic.Claude". */
-export class AppDictation implements WindowIntegration {
-  readonly id = "dictation:apps";
-  readonly #apps: ReadonlySet<string>;
-  readonly #options: DictationOptions;
-
-  constructor(apps: readonly string[], options: DictationOptions) {
-    this.#apps = lower(apps);
-    this.#options = options;
-  }
-
-  async describe(): Promise<Map<number, string[]>> {
-    return new Map();
-  }
-
-  async dictate(window: WindowInfo, utterance: Utterance): Promise<Plan | undefined> {
-    return this.#apps.has(window.app.toLowerCase())
-      ? dictationPlan(utterance, window.app, this.#options)
-      : undefined;
-  }
+/** A configured target: which windows it applies to, and how. */
+export interface VoiceTargetRule extends VoiceTarget {
+  /** Window app ids or X11 classes ("com.anthropic.Claude"). */
+  readonly apps?: readonly string[];
+  /** Programs running in a terminal ("claude"). */
+  readonly terminalPrograms?: readonly string[];
 }
 
 const basename = (path: string) => path.split("/").at(-1) ?? path;
 
 /** Whether a running program is one of `names`: by what was typed, else its command line. */
-export function isProgram(program: RunningProgram, names: ReadonlySet<string>): string | undefined {
+export function isProgram(program: RunningProgram, names: readonly string[]): boolean {
+  const wanted = new Set(names.map((n) => n.toLowerCase()));
   const typed = program.typed?.trim().split(/\s+/)[0];
   const candidates = [typed, ...program.argv.slice(0, 2)].filter((c): c is string => Boolean(c));
-  return candidates.map(basename).find((c) => names.has(c.toLowerCase()));
+  return candidates.some((c) => wanted.has(basename(c).toLowerCase()));
 }
 
-/** Programs in a terminal that take dictation: "claude". */
-export class TerminalProgramDictation implements WindowIntegration {
-  readonly id = "dictation:terminal";
+/** Finds the voice target for a focused window from the configured rules. */
+export class VoiceTargets implements WindowIntegration {
+  readonly id = "dictation";
+  readonly #rules: readonly VoiceTargetRule[];
   readonly #terminals: readonly TerminalInspector[];
-  readonly #programs: ReadonlySet<string>;
-  readonly #options: DictationOptions;
 
-  constructor(
-    terminals: readonly TerminalInspector[],
-    programs: readonly string[],
-    options: DictationOptions,
-  ) {
+  constructor(rules: readonly VoiceTargetRule[], terminals: readonly TerminalInspector[]) {
+    this.#rules = rules;
     this.#terminals = terminals;
-    this.#programs = lower(programs);
-    this.#options = options;
   }
 
   async describe(): Promise<Map<number, string[]>> {
     return new Map();
   }
 
-  async dictate(
-    window: WindowInfo,
-    utterance: Utterance,
-    signal: AbortSignal,
-  ): Promise<Plan | undefined> {
-    if (this.#programs.size === 0) return undefined;
+  async voiceTarget(window: WindowInfo, signal: AbortSignal): Promise<VoiceTarget | undefined> {
+    const app = window.app.toLowerCase();
+    const byApp = this.#rules.find((r) => r.apps?.some((a) => a.toLowerCase() === app));
+    if (byApp) return byApp;
+    const programRules = this.#rules.filter((r) => r.terminalPrograms?.length);
+    if (programRules.length === 0) return undefined;
     for (const terminal of this.#terminals) {
       const program = await terminal.program(window, signal).catch(() => undefined);
-      const name = program && isProgram(program, this.#programs);
-      if (name) return dictationPlan(utterance, name, this.#options);
+      if (!program) continue;
+      const rule = programRules.find((r) => isProgram(program, r.terminalPrograms ?? []));
+      if (rule) return rule;
     }
     return undefined;
   }

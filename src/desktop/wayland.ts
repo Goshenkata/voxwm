@@ -6,9 +6,10 @@
 
 import { access } from "node:fs/promises";
 import { join } from "node:path";
-import type { KeyCombo, Modifier } from "../actions/keys.ts";
+import { formatCombo, type KeyCombo, type Modifier } from "../actions/keys.ts";
 import type { Direction, MouseButton, Point, Rect } from "../core/types.ts";
 import { CommandError, run } from "../util/process.ts";
+import { evdevCodes } from "./evdev.ts";
 import type {
   HealthCheck,
   Keyboard,
@@ -52,6 +53,15 @@ export class WtypeKeyboard implements Keyboard {
 
   async type(text: string, signal?: AbortSignal): Promise<void> {
     await run("wtype", ["-d", "8", "--", text], opts(signal));
+  }
+
+  // wtype's keys come up when it exits, so held keys go through ydotool's lasting device.
+  async hold(combo: KeyCombo, signal?: AbortSignal): Promise<void> {
+    await ydotoolKeys(combo, (codes) => codes.map((c) => `${c}:1`), signal);
+  }
+
+  async release(combo: KeyCombo, signal?: AbortSignal): Promise<void> {
+    await ydotoolKeys(combo, (codes) => codes.toReversed().map((c) => `${c}:0`), signal);
   }
 }
 
@@ -130,6 +140,22 @@ export function ydotoolSocket(env: NodeJS.ProcessEnv = process.env): string {
 const YDOTOOLD_HINT = "start it: systemctl --user enable --now ydotool";
 
 /** A real wheel: ydotoold's virtual mouse (uinput), which every app scrolls by its usual step. */
+async function ydotoolKeys(
+  combo: KeyCombo,
+  events: (codes: number[]) => string[],
+  signal?: AbortSignal,
+): Promise<void> {
+  const codes = evdevCodes(combo);
+  if (!codes) throw new Error(`can't hold "${formatCombo(combo)}" with ydotool`);
+  try {
+    await run("ydotool", ["key", ...events(codes)], opts(signal));
+  } catch (error) {
+    if (error instanceof CommandError && /socket/i.test(error.stderr))
+      throw new Error(`ydotoold is not running (${YDOTOOLD_HINT})`);
+    throw error;
+  }
+}
+
 export class YdotoolWheel implements Wheel {
   async scroll(direction: Direction, amount: number, signal?: AbortSignal): Promise<void> {
     try {

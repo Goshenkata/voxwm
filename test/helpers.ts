@@ -38,6 +38,8 @@ export function fakeDesktop(windows: WindowInfo[] = []) {
     keyboard: {
       press: async (combos) => void calls.push(`key: ${combos.map(formatCombo).join(" ")}`),
       type: async (text) => void calls.push(`type: ${text}`),
+      hold: async (combo) => void calls.push(`hold: ${formatCombo(combo)}`),
+      release: async (combo) => void calls.push(`release: ${formatCombo(combo)}`),
     },
     pointer: {
       moveTo: async (p) => void calls.push(`move: ${p.x},${p.y}`),

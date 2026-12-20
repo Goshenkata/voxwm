@@ -31,6 +31,14 @@ export class XdotoolKeyboard implements Keyboard {
   async type(text: string, signal?: AbortSignal): Promise<void> {
     await run("xdotool", ["type", "--clearmodifiers", "--delay", "8", "--", text], opts(signal));
   }
+
+  async hold(combo: KeyCombo, signal?: AbortSignal): Promise<void> {
+    await run("xdotool", ["keydown", xdotoolCombo(combo)], opts(signal));
+  }
+
+  async release(combo: KeyCombo, signal?: AbortSignal): Promise<void> {
+    await run("xdotool", ["keyup", xdotoolCombo(combo)], opts(signal));
+  }
 }
 
 export class XdotoolPointer implements Pointer {
