@@ -114,6 +114,7 @@ export async function doctor(): Promise<boolean> {
     check(true, `session: ${backend.id}`);
     for (const tool of backend.tools)
       check(await commandExists(tool), `tool: ${tool}`, `install ${tool}`);
+    for (const c of (await backend.checks?.(process.env)) ?? []) check(c.ok, c.label, c.hint);
   } catch (error) {
     check(
       false,

@@ -96,8 +96,24 @@ voxwm doctor
 
 Requires Node 24+ (runs TypeScript directly), PipeWire, a whisper.cpp `whisper-server`
 ([contrib/whisper-server.service](contrib/whisper-server.service)) and Ollama with the models in
-the settings. i3 needs `xdotool` and `maim`; Sway needs `wtype` and `grim`. Bar and key snippets:
+the settings. i3 needs `xdotool` and `maim`; Sway needs `wtype`, `grim` and `ydotool` (see Sway scrolling below). Bar and key snippets:
 [contrib/](contrib/).
+
+### Sway scrolling
+
+Sway's own emulated wheel moves a page by a pixel or two, so on Sway voxwm scrolls through
+ydotool's virtual mouse. ydotoold needs `/dev/uinput`; this rule opens it to the user logged in at
+the screen only (joining the `input` group would also let your programs read every keyboard):
+
+```bash
+sudo pacman -S ydotool
+echo 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/60-uinput-uaccess.rules
+echo uinput | sudo tee /etc/modules-load.d/uinput.conf
+sudo modprobe uinput && sudo udevadm control --reload && sudo udevadm trigger --action=add --name-match=uinput
+systemctl --user enable --now ydotool
+```
+
+`voxwm doctor` checks that ydotoold is running.
 
 ### Browser setup
 
@@ -172,8 +188,9 @@ npm run check             # tsc + biome
 
 ## Known limits
 
-- On Sway, window, workspace, key, typing and browser commands are tested live; scrolling through
-  Sway's `seat cursor` buttons is unverified.
+- On Sway, window, workspace, key, typing, scrolling and browser commands are tested live.
+- Scrolling (both sessions) goes to the window under the mouse pointer, not necessarily the
+  focused one.
 - Page clicks work in Chromium only. Firefox has no equivalent of the debugging port for a normal
   profile, so clicks there fall back to the vision model.
 - "tab 3", addresses and searches act on the focused browser; when no browser is focused and both

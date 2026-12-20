@@ -4,20 +4,21 @@
  */
 import { I3CompatibleWindowManager } from "./i3-compatible.ts";
 import type { Desktop, DesktopBackend } from "./types.ts";
-import { GrimCapture, SwaySeatPointer, WtypeKeyboard } from "./wayland.ts";
+import { GrimCapture, SwaySeatPointer, WtypeKeyboard, YdotoolWheel } from "./wayland.ts";
 import { MaimCapture, XdotoolKeyboard, XdotoolPointer } from "./x11.ts";
 
 export const swayBackend: DesktopBackend = {
   id: "sway",
-  tools: ["swaymsg", "wtype", "grim"],
+  tools: ["swaymsg", "wtype", "grim", "ydotool"],
   matches: (env) => Boolean(env.SWAYSOCK),
+  checks: (env) => YdotoolWheel.checks(env),
   create: () => {
     const wm = new I3CompatibleWindowManager("sway", "swaymsg");
     return {
       id: "sway",
       wm,
       keyboard: new WtypeKeyboard(),
-      pointer: new SwaySeatPointer(wm),
+      pointer: new SwaySeatPointer(wm, new YdotoolWheel()),
       screen: new GrimCapture(),
     };
   },

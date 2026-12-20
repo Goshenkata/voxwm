@@ -1,12 +1,22 @@
 /**
  * Wayland (Sway) input and capture. wtype sends keys through the virtual-keyboard protocol; Sway's
- * own `seat cursor` commands move and click the pointer, so no uinput daemon is needed; grim takes
- * screenshots.
+ * own `seat cursor` commands move and click the pointer; ydotool scrolls, because Sway's emulated
+ * wheel moves a page by a pixel or two; grim takes screenshots.
  */
+
+import { access } from "node:fs/promises";
+import { join } from "node:path";
 import type { KeyCombo, Modifier } from "../actions/keys.ts";
 import type { Direction, MouseButton, Point, Rect } from "../core/types.ts";
-import { run } from "../util/process.ts";
-import type { Keyboard, Pointer, ScreenCapture, WindowManager } from "./types.ts";
+import { CommandError, run } from "../util/process.ts";
+import type {
+  HealthCheck,
+  Keyboard,
+  Pointer,
+  ScreenCapture,
+  Wheel,
+  WindowManager,
+} from "./types.ts";
 
 const WTYPE_MODIFIERS: Readonly<Record<Modifier, string>> = {
   ctrl: "ctrl",
@@ -61,11 +71,16 @@ const SEAT_WHEEL: Readonly<Record<Direction, string>> = {
 
 export class SwaySeatPointer implements Pointer {
   private readonly wm: WindowManager;
+  private readonly wheel: Wheel | undefined;
   private readonly seat: string;
 
-  /** @param seat Sway seat name; "-" is the current seat */
-  constructor(wm: WindowManager, seat = "-") {
+  /**
+   * @param wheel scrolls instead of Sway's emulated wheel buttons
+   * @param seat Sway seat name; "-" is the current seat
+   */
+  constructor(wm: WindowManager, wheel?: Wheel, seat = "-") {
     this.wm = wm;
+    this.wheel = wheel;
     this.seat = seat;
   }
 
@@ -87,7 +102,52 @@ export class SwaySeatPointer implements Pointer {
   }
 
   scroll(direction: Direction, amount: number, signal?: AbortSignal): Promise<void> {
+    if (this.wheel) return this.wheel.scroll(direction, amount, signal);
     return this.tap(SEAT_WHEEL[direction], amount, signal);
+  }
+}
+
+/** Wheel notches as [horizontal, vertical]; the kernel counts up and right as positive. */
+const WHEEL_SIGNS: Readonly<Record<Direction, readonly [number, number]>> = {
+  up: [0, 1],
+  down: [0, -1],
+  left: [-1, 0],
+  right: [1, 0],
+};
+
+/** ydotool arguments for `notches` wheel clicks in one direction. */
+export function ydotoolWheelArgs(direction: Direction, notches: number): string[] {
+  const n = Math.max(1, Math.round(notches));
+  const [x, y] = WHEEL_SIGNS[direction];
+  return ["mousemove", "--wheel", "--", String(x * n), String(y * n)];
+}
+
+/** ydotoold's socket: $YDOTOOL_SOCKET, else in the runtime directory. */
+export function ydotoolSocket(env: NodeJS.ProcessEnv = process.env): string {
+  return env.YDOTOOL_SOCKET ?? join(env.XDG_RUNTIME_DIR ?? "/tmp", ".ydotool_socket");
+}
+
+const YDOTOOLD_HINT = "start it: systemctl --user enable --now ydotool";
+
+/** A real wheel: ydotoold's virtual mouse (uinput), which every app scrolls by its usual step. */
+export class YdotoolWheel implements Wheel {
+  async scroll(direction: Direction, amount: number, signal?: AbortSignal): Promise<void> {
+    try {
+      await run("ydotool", ydotoolWheelArgs(direction, amount), opts(signal));
+    } catch (error) {
+      if (error instanceof CommandError && /socket/i.test(error.stderr))
+        throw new Error(`ydotoold is not running (${YDOTOOLD_HINT})`);
+      throw error;
+    }
+  }
+
+  static async checks(env: NodeJS.ProcessEnv): Promise<readonly HealthCheck[]> {
+    const socket = ydotoolSocket(env);
+    const ok = await access(socket).then(
+      () => true,
+      () => false,
+    );
+    return [{ ok, label: `ydotoold (scrolling): ${socket}`, hint: YDOTOOLD_HINT }];
   }
 }
 

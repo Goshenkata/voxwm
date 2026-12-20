@@ -50,6 +50,16 @@ export interface Pointer {
   scroll(direction: Direction, amount: number, signal?: AbortSignal): Promise<void>;
 }
 
+/** Just the wheel, for pointers that scroll through a different tool than they click with. */
+export type Wheel = Pick<Pointer, "scroll">;
+
+/** One line of `voxwm doctor`. */
+export interface HealthCheck {
+  readonly ok: boolean;
+  readonly label: string;
+  readonly hint?: string;
+}
+
 export interface ScreenCapture {
   /** A PNG of one rectangle of the screen, in layout coordinates. */
   capture(rect: Rect, signal?: AbortSignal): Promise<Buffer>;
@@ -69,4 +79,6 @@ export interface DesktopBackend {
   readonly tools: readonly string[];
   matches(env: NodeJS.ProcessEnv): boolean;
   create(env: NodeJS.ProcessEnv): Desktop;
+  /** Checks beyond installed tools, such as a helper daemon running. */
+  checks?(env: NodeJS.ProcessEnv): Promise<readonly HealthCheck[]>;
 }

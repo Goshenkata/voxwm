@@ -7,7 +7,13 @@ import {
   swayBackend,
 } from "../src/desktop/backends.ts";
 import { windowsFromTree } from "../src/desktop/i3-compatible.ts";
-import { wtypeComboArgs } from "../src/desktop/wayland.ts";
+import type { WindowManager } from "../src/desktop/types.ts";
+import {
+  SwaySeatPointer,
+  wtypeComboArgs,
+  ydotoolSocket,
+  ydotoolWheelArgs,
+} from "../src/desktop/wayland.ts";
 import { quote, wmCommands } from "../src/desktop/wm-commands.ts";
 import { xdotoolCombo } from "../src/desktop/x11.ts";
 
@@ -127,5 +133,34 @@ describe("input drivers", () => {
     ]);
     expect(wtypeComboArgs(combo("super+1"))).toEqual(["-M", "logo", "-k", "1", "-m", "logo"]);
     expect(wtypeComboArgs(combo("Return"))).toEqual(["-k", "Return"]);
+  });
+});
+
+describe("Sway scrolling", () => {
+  it.each([
+    ["down", 3, ["0", "-3"]],
+    ["up", 2, ["0", "2"]],
+    ["left", 1, ["-1", "0"]],
+    ["right", 0, ["1", "0"]], // at least one notch
+  ] as const)("ydotool wheel %s %i", (direction, notches, xy) => {
+    expect(ydotoolWheelArgs(direction, notches)).toEqual(["mousemove", "--wheel", "--", ...xy]);
+  });
+
+  it("finds ydotoold's socket", () => {
+    expect(ydotoolSocket({ XDG_RUNTIME_DIR: "/run/user/1" })).toBe("/run/user/1/.ydotool_socket");
+    expect(ydotoolSocket({ YDOTOOL_SOCKET: "/x.sock", XDG_RUNTIME_DIR: "/r" })).toBe("/x.sock");
+  });
+
+  it("scrolls with the wheel it is given and clicks through Sway", async () => {
+    const commands: string[] = [];
+    const wm = { command: async (c: string) => void commands.push(c) } as unknown as WindowManager;
+    const scrolls: string[] = [];
+    const pointer = new SwaySeatPointer(wm, {
+      scroll: async (direction, amount) => void scrolls.push(`${direction} ${amount}`),
+    });
+    await pointer.scroll("down", 3);
+    await pointer.click("left", 1);
+    expect(scrolls).toEqual(["down 3"]);
+    expect(commands).toEqual(["seat - cursor press button1", "seat - cursor release button1"]);
   });
 });
