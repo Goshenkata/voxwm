@@ -1,12 +1,15 @@
 import { formatCombo } from "../src/actions/keys.ts";
 import type { AppCatalog, AppEntry } from "../src/apps/catalog.ts";
 import { FuzzyTabMatcher } from "../src/browser/match.ts";
-import type {
-  BrowserName,
-  BrowserServices,
-  BrowserTab,
-  PageControl,
-  TabSource,
+import {
+  type BrowserName,
+  type BrowserServices,
+  type BrowserTab,
+  type MediaControl,
+  NO_MEDIA,
+  NO_MEDIA_STATE,
+  type PageControl,
+  type TabSource,
 } from "../src/browser/types.ts";
 import type { Desktop, WindowInfo, WorkspaceInfo } from "../src/desktop/types.ts";
 import type { DesktopSnapshot, ResolveContext } from "../src/intent/types.ts";
@@ -100,6 +103,7 @@ export function fakeBrowser(
   page: Partial<PageControl> = {},
   connected: BrowserName[] = ["firefox"],
   tabOverrides: Partial<TabSource> = {},
+  media: Partial<MediaControl> = {},
 ) {
   const calls: string[] = [];
   const record = (line: string) => async () => void calls.push(line);
@@ -121,6 +125,13 @@ export function fakeBrowser(
       ...tabOverrides,
     },
     page: { handles: () => false, click: async () => false, elements: async () => [], ...page },
+    media: {
+      handles: () => false,
+      state: async () => NO_MEDIA_STATE,
+      command: async () => "no-media",
+      keys: NO_MEDIA.keys,
+      ...media,
+    },
   };
   return { browser, calls };
 }

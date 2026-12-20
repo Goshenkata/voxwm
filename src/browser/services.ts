@@ -1,4 +1,5 @@
 /** Builds the browser services from the settings, and a dry-run wrapper that only logs changes. */
+import { parseCombo } from "../actions/keys.ts";
 import { modelUrl } from "../config/load.ts";
 import { paths } from "../config/paths.ts";
 import type { Config } from "../config/schema.ts";
@@ -6,14 +7,22 @@ import { OllamaClient } from "../llm/ollama.ts";
 import { NativeTabSource, NO_TABS } from "./bridge.ts";
 import { ExtensionPageControl, RoutedPageControl } from "./extension-page.ts";
 import { ChainTabMatcher, EmbeddingTabMatcher, FuzzyTabMatcher } from "./match.ts";
+import { extensionRunner, playwrightRunner, RoutedMedia, ScriptedMedia } from "./media.ts";
 import { ChromiumPageControl } from "./page.ts";
-import { type BrowserServices, NO_PAGE, type PageControl, type TabMatcher } from "./types.ts";
+import {
+  type BrowserServices,
+  type MediaControl,
+  NO_MEDIA,
+  NO_PAGE,
+  type PageControl,
+  type TabMatcher,
+} from "./types.ts";
 
 export function createBrowserServices(config: Config): BrowserServices {
   const settings = config.browser;
   const fuzzy = new FuzzyTabMatcher(settings.fuzzy_threshold);
   if (!settings.enabled)
-    return { tabs: NO_TABS, matcher: fuzzy, strictMatcher: fuzzy, page: NO_PAGE };
+    return { tabs: NO_TABS, matcher: fuzzy, strictMatcher: fuzzy, page: NO_PAGE, media: NO_MEDIA };
   const matchers: TabMatcher[] = [fuzzy];
   if (settings.embedding) {
     const client = new OllamaClient(modelUrl(settings.embedding, config), config.ollama.keep_alive);
@@ -28,15 +37,30 @@ export function createBrowserServices(config: Config): BrowserServices {
   }
   const tabs = new NativeTabSource(paths.browserSocketDir());
   const pages: PageControl[] = [];
-  if (settings.cdp_url) pages.push(new ChromiumPageControl(settings.cdp_url, tabs));
+  const mediaKeys = mediaKeysOf(settings.media);
+  const media: MediaControl[] = [];
+  if (settings.cdp_url) {
+    const chromium = new ChromiumPageControl(settings.cdp_url, tabs);
+    pages.push(chromium);
+    media.push(new ScriptedMedia(["chromium"], playwrightRunner(chromium), mediaKeys));
+  }
   // Only the Firefox build of the extension asks for page access.
   pages.push(new ExtensionPageControl(tabs, ["firefox"]));
+  media.push(new ScriptedMedia(["firefox"], extensionRunner(tabs), mediaKeys));
   return {
     tabs,
     matcher: new ChainTabMatcher(matchers),
     strictMatcher: fuzzy,
     page: new RoutedPageControl(pages),
+    media: new RoutedMedia(media, mediaKeys),
   };
+}
+
+function mediaKeysOf(settings: { next_key: string; previous_key: string }): MediaControl["keys"] {
+  const next = parseCombo(settings.next_key);
+  const previous = parseCombo(settings.previous_key);
+  if (!next || !previous) throw new Error("browser.media keys must be key combos");
+  return { next, previous };
 }
 
 /** Reads tabs and pages for real; logs instead of switching, closing, opening, navigating or clicking. */
@@ -65,6 +89,15 @@ export function dryRunBrowser(real: BrowserServices, log: (line: string) => void
       click: async (browser, target) => {
         log(`page: ${browser} click "${target}"`);
         return true;
+      },
+    },
+    media: {
+      handles: (browser) => real.media.handles(browser),
+      state: (browser, signal) => real.media.state(browser, signal),
+      keys: real.media.keys,
+      command: async (browser, op, seconds) => {
+        log(`media: ${browser} ${op}${seconds === undefined ? "" : ` ${seconds}s`}`);
+        return "done";
       },
     },
   };

@@ -60,6 +60,9 @@ browser:
   # Chromium remote debugging (--remote-debugging-port=9222): click page elements by name.
   # Any program on this computer can control a browser with this port open.
   cdp_url: http://127.0.0.1:9222
+  media:                    # "next video" / "previous video" on players that set no media session handler
+    next_key: shift+n       # YouTube's own keys
+    previous_key: shift+p
 
 # What the planner is told about each kind of window. `voxwm view` prints it.
 integrations:

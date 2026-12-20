@@ -98,6 +98,11 @@ export class ChromiumPageControl implements PageControl {
     return undefined;
   }
 
+  /** The tab in front, for other controls sharing this browser connection. */
+  activePage(signal: AbortSignal): Promise<Page | undefined> {
+    return this.#activePage(signal);
+  }
+
   async click(_browser: BrowserName, target: string, signal: AbortSignal): Promise<boolean> {
     const page = await this.#activePage(signal);
     if (!page) return false;
