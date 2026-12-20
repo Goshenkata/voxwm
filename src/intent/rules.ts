@@ -282,6 +282,38 @@ const BROWSER_RULES: readonly Rule[] = [
     },
   },
   {
+    id: "tab-close-all",
+    pattern: /^close all(?: of)?(?: my| the)?(?: (firefox|chromium))? tabs$/,
+    build: (m, u) => {
+      const browser = m[1] === "firefox" || m[1] === "chromium" ? m[1] : undefined;
+      return plan(u, {
+        action: "close_tab",
+        scope: "all",
+        ...(browser ? { browser } : {}),
+      });
+    },
+  },
+  {
+    id: "tab-close-other",
+    pattern: /^close(?: all)?(?: of)?(?: the| my)? other(?: (firefox|chromium))? tabs$/,
+    build: (m, u) => {
+      const browser = m[1] === "firefox" || m[1] === "chromium" ? m[1] : undefined;
+      return plan(u, {
+        action: "close_tab",
+        scope: "other",
+        ...(browser ? { browser } : {}),
+      });
+    },
+  },
+  {
+    id: "tab-close-matching",
+    pattern: /^close all(?: of)?(?: the| my)? (.+?) tabs$/,
+    build: (m, u) => {
+      const words = m[1]?.trim() ?? "";
+      return words ? plan(u, { action: "close_tab", tab: words, scope: "all" }) : undefined;
+    },
+  },
+  {
     id: "tab-close",
     pattern: /^close(?: the| my)? (.+?) tab$/,
     build: async (m, u, ctx) => {

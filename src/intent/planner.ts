@@ -124,7 +124,7 @@ Keys and terminals:
 - A program running in a terminal is controlled with keys and typing, not window actions. vim/nvim: key Escape, then type ":wq" (save and quit), ":q" or ":q!" (quit without saving) with "submit": true. Stop a running command with ctrl+c; leave htop, less or man with q. To rerun or fix a command, type the whole new command line, taken from the "$" line.
 
 Browsers and pages:
-- switch_tab for open tabs, close_tab to close one by name, open_url for addresses, web_search for searches, history to go back or forward a page (in any app; not keys).
+- switch_tab for open tabs, close_tab to close one or all/other tabs, open_url for addresses, web_search for searches, history to go back or forward a page (in any app; not keys).
 - Act on a numbered page item by its number ("ref"): click, type (replaces the field's text; "submit": true presses Enter), select (with "option"), scroll, key. Numbers are valid only for the view you were given; never invent one. click with "target" (an item's name, copied exactly) is only for something on screen without a number.
 - To play or find something on YouTube, even with YouTube open, open_url https://www.youtube.com/results?search_query=<words> (never web_search), then click a result.
 - media controls the page's video or audio (play, pause, next, seek by seconds, mute), and only works on a page with a "media:" line. When that line says paused, use media play. When it says playing, the goal is met: don't press play or pause again, and don't click the video again.

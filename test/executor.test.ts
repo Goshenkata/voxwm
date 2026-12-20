@@ -331,6 +331,94 @@ describe("Executor", () => {
     expect(broken.calls).toEqual([]);
   });
 
+  it("closes all tabs, matching tabs, or other tabs across browsers", async () => {
+    const tabs = [
+      {
+        id: 1,
+        windowId: 1,
+        index: 0,
+        title: "Miku - YouTube",
+        url: "https://youtube.com/1",
+        active: true,
+        windowFocused: true,
+        browser: "firefox" as const,
+      },
+      {
+        id: 2,
+        windowId: 1,
+        index: 1,
+        title: "GitHub",
+        url: "https://github.com",
+        active: false,
+        windowFocused: true,
+        browser: "firefox" as const,
+      },
+      {
+        id: 3,
+        windowId: 2,
+        index: 0,
+        title: "Jazz - YouTube",
+        url: "https://youtube.com/2",
+        active: true,
+        windowFocused: false,
+        browser: "chromium" as const,
+      },
+    ];
+    const make = (focusedApp: string) => {
+      const closed: number[] = [];
+      const { desktop } = fakeDesktop([windowInfo({ app: focusedApp, focused: true })]);
+      const base = fakeBrowser();
+      const executor = new Executor({
+        desktop,
+        apps: fakeApps().apps,
+        locator: { locate: async () => undefined },
+        browser: {
+          ...base.browser,
+          tabs: {
+            ...base.browser.tabs,
+            connected: async () => ["firefox", "chromium"],
+            tabs: async () => tabs,
+            close: async (tab) => {
+              closed.push(tab.id);
+            },
+          },
+        },
+        handlers: actionHandlers,
+        policy: { ...policy, confirm: "never" },
+        confirm: async () => true,
+        notify: () => {},
+      });
+      return {
+        closed,
+        run: (step: Step) =>
+          executor.execute(
+            { steps: [step], origin: "rule", request: "test" },
+            new AbortController().signal,
+          ),
+      };
+    };
+
+    // Focused Firefox: "close all tabs" closes only Firefox tabs.
+    const ff = make("firefox");
+    await ff.run({ action: "close_tab", scope: "all" });
+    expect(ff.closed).toEqual([1, 2]);
+
+    // Focused non-browser: "close all tabs" closes tabs across all connected browsers.
+    const all = make("antigravity-app");
+    await all.run({ action: "close_tab", scope: "all" });
+    expect(all.closed).toEqual([1, 2, 3]);
+
+    // Matching filter: "close all youtube tabs" closes every matching tab across browsers.
+    const yt = make("firefox");
+    await yt.run({ action: "close_tab", tab: "youtube", scope: "all" });
+    expect(yt.closed).toEqual([1, 3]);
+
+    // Other tabs: keeps the active tab in the focused browser.
+    const other = make("firefox");
+    await other.run({ action: "close_tab", scope: "other" });
+    expect(other.closed).toEqual([2]);
+  });
+
   it("never asks with confirm: never", async () => {
     const { desktop } = fakeDesktop([windowInfo({ app: "kitty", focused: true })]);
     const executor = new Executor({

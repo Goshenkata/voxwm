@@ -30,6 +30,7 @@ describe("settings", () => {
     expect(config.whisper.auto_context.max_chars).toBe(320);
     expect(config.whisper.replacements["code code"]).toBe("Claude Code");
     expect(config.vad.min_silence_ms).toBe(900);
+    expect(config.dictation.pause_ms).toBe(2_500);
     expect(config.audio.save_clips.enabled).toBe(false);
     expect(config.audio.save_clips.max_clips).toBe(50);
     expect(config.audio.save_clips.dir).toBeUndefined();

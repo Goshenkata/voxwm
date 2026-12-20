@@ -146,6 +146,15 @@ describe("browser rules", () => {
     ["Go to the Gmail tab.", [{ action: "switch_tab", tab: "gmail" }]],
     ["switch to my youtube tab", [{ action: "switch_tab", tab: "youtube" }]],
     ["close the youtube tab", [{ action: "close_tab", tab: "youtube" }]],
+    ["close all my tabs", [{ action: "close_tab", scope: "all" }]],
+    ["close all tabs", [{ action: "close_tab", scope: "all" }]],
+    ["close all firefox tabs", [{ action: "close_tab", scope: "all", browser: "firefox" }]],
+    ["close other tabs", [{ action: "close_tab", scope: "other" }]],
+    [
+      "close all other chromium tabs",
+      [{ action: "close_tab", scope: "other", browser: "chromium" }],
+    ],
+    ["close all youtube tabs", [{ action: "close_tab", tab: "youtube", scope: "all" }]],
     ["open github.com", [{ action: "open_url", url: "github.com", new_tab: true }]],
     [
       "Go to en.wikipedia.org/wiki/Sway.",

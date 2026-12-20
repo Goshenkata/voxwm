@@ -398,11 +398,57 @@ export const actionHandlers: ActionHandlers = {
   },
 
   close_tab: {
-    describe: (s) => `close tab "${s.tab}"`,
+    describe: (s) => {
+      const scope = s.scope ?? "one";
+      const inBrowser = s.browser ? ` in ${s.browser}` : "";
+      if (scope === "other") return `close other tabs${inBrowser}`;
+      if (scope === "all") {
+        return s.tab ? `close all "${s.tab}" tabs${inBrowser}` : `close all tabs${inBrowser}`;
+      }
+      return `close tab "${s.tab ?? ""}"`;
+    },
     risk: safe,
     run: async (s, c) => {
-      const tab = await findTab(c.browser, s.tab, c.signal, { strict: true });
-      await c.browser.tabs.close(tab, c.signal);
+      const scope = s.scope ?? "one";
+      if (scope === "one") {
+        const tab = await findTab(c.browser, s.tab ?? "", c.signal, { strict: true });
+        await c.browser.tabs.close(tab, c.signal);
+        return;
+      }
+      const allTabs = await c.browser.tabs.tabs(c.signal);
+      if (allTabs.length === 0) throw new Error("no browser is connected to voxwm");
+      let targets = allTabs;
+      if (s.browser) {
+        targets = targets.filter((t) => t.browser === s.browser);
+      } else if (scope === "other") {
+        const picked = await pickBrowser(c.browser, await c.snapshot(), c.signal);
+        if (picked) targets = targets.filter((t) => t.browser === picked);
+      } else if (!s.tab) {
+        const focused = (await c.snapshot()).focused;
+        const focusedBrowser = focused && browserOfApp(focused.app);
+        if (focusedBrowser && targets.some((t) => t.browser === focusedBrowser)) {
+          targets = targets.filter((t) => t.browser === focusedBrowser);
+        }
+      }
+      if (scope === "other") {
+        targets = targets.filter((t) => !t.active);
+      }
+      if (s.tab) {
+        const tokens = s.tab
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter(Boolean);
+        targets = targets.filter((t) => {
+          const hay = `${t.title} ${t.url}`.toLowerCase();
+          return tokens.every((tok) => hay.includes(tok));
+        });
+      }
+      if (targets.length === 0) {
+        throw new Error(s.tab ? `no tabs match "${s.tab}"` : "no tabs to close");
+      }
+      for (const tab of targets) {
+        await c.browser.tabs.close(tab, c.signal);
+      }
     },
   },
 

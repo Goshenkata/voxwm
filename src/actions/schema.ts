@@ -99,9 +99,20 @@ export const SwitchTab = z
 export const CloseTab = z
   .object({
     action: z.literal("close_tab"),
-    tab: z.string().min(1).max(80).describe("words from the tab's title or site"),
+    tab: z.string().min(1).max(80).optional().describe("words from the tab's title or site"),
+    scope: z
+      .enum(["one", "all", "other"])
+      .optional()
+      .describe(
+        '"one" (default), "all" (every tab or all matching tab), or "other" (all except active)',
+      ),
+    browser: z.enum(["firefox", "chromium"]).optional().describe("optional browser filter"),
   })
-  .describe("Close a browser tab by its title or site. The current tab: key ctrl+w.");
+  .refine(
+    (s) => s.tab !== undefined || s.scope === "all" || s.scope === "other",
+    "give tab, or scope 'all' or 'other'",
+  )
+  .describe("Close browser tab(s) by title/site or scope (all/other). Current tab: key ctrl+w.");
 
 export const SwitchSession = z
   .object({
