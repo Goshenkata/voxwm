@@ -19,8 +19,16 @@ export const SHORTCUTS: readonly Shortcut[] = [
     pattern: /^(?:reopen|restore|undo close) (?:the )?(?:last |closed )?tab$/,
     combos: ["ctrl+shift+t"],
   },
-  { id: "next-tab", pattern: /^(?:next|right) tab$/, combos: ["ctrl+Tab"] },
-  { id: "previous-tab", pattern: /^(?:previous|prev|left|last) tab$/, combos: ["ctrl+shift+Tab"] },
+  {
+    id: "next-tab",
+    pattern: /^(?:go to |switch to )?(?:the )?(?:next|right) tab$/,
+    combos: ["ctrl+Tab"],
+  },
+  {
+    id: "previous-tab",
+    pattern: /^(?:go to |switch to )?(?:the )?(?:previous|prev|left) tab$/,
+    combos: ["ctrl+shift+Tab"],
+  },
   { id: "new-window", pattern: /^(?:open )?(?:a )?new window$/, combos: ["ctrl+n"] },
   {
     id: "reload",

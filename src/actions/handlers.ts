@@ -3,12 +3,15 @@
  * type makes the compiler reject a StepSchema action without a handler here.
  */
 import type { AppCatalog } from "../apps/catalog.ts";
+import { findTab, focusTabWindow, normalizeUrl, pickBrowser } from "../browser/actions.ts";
+import { type BrowserServices, browserOfApp } from "../browser/types.ts";
 import { CancelledError } from "../core/types.ts";
 import type { Desktop, WindowInfo } from "../desktop/types.ts";
 import { onWindow, wmCommands } from "../desktop/wm-commands.ts";
 import { describeWindows } from "../intent/describe.ts";
 import type { DesktopSnapshot } from "../intent/types.ts";
 import { findWindow } from "../intent/windows.ts";
+import { launchDetached } from "../util/process.ts";
 import type { ElementLocator } from "../vision/locator.ts";
 import { formatCombo, type KeyCombo, parseCombo } from "./keys.ts";
 import type { ActionName, PlanOrigin, Step, StepOf } from "./schema.ts";
@@ -25,6 +28,7 @@ export interface ActionContext {
   readonly desktop: Desktop;
   readonly apps: AppCatalog;
   readonly locator: ElementLocator;
+  readonly browser: BrowserServices;
   readonly signal: AbortSignal;
   snapshot(): Promise<DesktopSnapshot>;
   /** Asks the user if this step needs confirmation; throws CancelledError when declined. */
@@ -216,6 +220,12 @@ export const actionHandlers: ActionHandlers = {
     risk: (_s, context) => (context.origin === "planner" ? "confirm" : "safe"),
     gatesItself: true,
     run: async (s, c) => {
+      const focused = (await c.snapshot()).focused;
+      if (focused && c.browser.page.handles(focused.app) && !s.double && !s.button) {
+        // Chromium page control: find the element by its name, no screenshot needed.
+        await c.gate(`click "${s.target}"?`);
+        if (await c.browser.page.click(s.target, c.signal)) return;
+      }
       const point = await c.locator.locate(s.target, c.signal);
       if (!point) throw new Error(`couldn't find "${s.target}" on screen`);
       // Move first, so the user sees where the click would land before confirming it.
@@ -229,6 +239,59 @@ export const actionHandlers: ActionHandlers = {
     describe: () => "show open windows",
     risk: safe,
     run: async (_s, c) => c.notify("Open windows", describeWindows(await c.snapshot())),
+  },
+
+  switch_tab: {
+    describe: (s) => (s.number ? `tab ${s.number}` : `tab "${s.tab}"`),
+    risk: safe,
+    run: async (s, c) => {
+      if (s.number !== undefined) {
+        const name = await pickBrowser(c.browser, await c.snapshot(), c.signal);
+        if (!name) throw new Error("no browser is connected to voxwm");
+        await c.browser.tabs.activateNumber(name, s.number, c.signal);
+        return;
+      }
+      const tab = await findTab(c.browser, s.tab ?? "", c.signal);
+      await c.browser.tabs.activate(tab, c.signal);
+      await focusTabWindow(tab, c.desktop, c.signal);
+    },
+  },
+
+  close_tab: {
+    describe: (s) => `close tab "${s.tab}"`,
+    risk: safe,
+    run: async (s, c) => {
+      const tab = await findTab(c.browser, s.tab, c.signal, { strict: true });
+      await c.browser.tabs.close(tab, c.signal);
+    },
+  },
+
+  open_url: {
+    describe: (s) => `open ${s.url}`,
+    risk: safe,
+    run: async (s, c) => {
+      const url = normalizeUrl(s.url);
+      if (!/^https?:\/\//i.test(url)) throw new Error(`not a web address: ${s.url}`);
+      const snapshot = await c.snapshot();
+      const name = await pickBrowser(c.browser, snapshot, c.signal);
+      if (!name) {
+        launchDetached("xdg-open", [url]); // no extension: the default browser
+        return;
+      }
+      const inBrowser =
+        snapshot.focused !== undefined && browserOfApp(snapshot.focused.app) === name;
+      await c.browser.tabs.open(name, url, s.new_tab ?? !inBrowser, c.signal);
+    },
+  },
+
+  web_search: {
+    describe: (s) => `search "${s.query}"`,
+    risk: safe,
+    run: async (s, c) => {
+      const name = await pickBrowser(c.browser, await c.snapshot(), c.signal);
+      if (!name) throw new Error("no browser is connected to voxwm");
+      await c.browser.tabs.search(name, s.query, c.signal);
+    },
   },
 
   wait: {

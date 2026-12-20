@@ -31,11 +31,12 @@ export function segmenterOptions(config: Config): SegmenterOptions {
 export async function planText(text: string): Promise<Intent> {
   const config = await loadConfig();
   const desktop = createDesktop();
-  const { apps, router } = await createCommandParts(config, desktop);
+  const { apps, router, browser } = await createCommandParts(config, desktop);
   const signal = AbortSignal.timeout(config.planner.timeout_ms + 5_000);
   return router.resolve(toUtterance(text), {
     snapshot: lazySnapshot(desktop.wm, signal),
     apps,
+    browser,
     signal,
   });
 }

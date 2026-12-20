@@ -48,6 +48,18 @@ audio:
   # "<sink>.monitor" records what a sink plays (used for testing with synthetic speech).
   # target: alsa_input.pci-0000_00_1f.3.analog-stereo
 
+browser:
+  # Tabs through the voxwm extension (`voxwm browser install`), and page clicks in Chromium.
+  enabled: true
+  fuzzy_threshold: 0.4      # tab title matching: 0 exact … 1 anything
+  embedding:                # for tab descriptions that share no words with the title
+    model: embeddinggemma
+    min_similarity: 0.2
+    min_margin: 0.05        # best tab must beat the next by this much
+  # Chromium remote debugging (--remote-debugging-port=9222): click page elements by name.
+  # Any program on this computer can control a browser with this port open.
+  cdp_url: http://127.0.0.1:9222
+
 safety:
   confirm: risky          # risky | never
   confirm_timeout_ms: 10000

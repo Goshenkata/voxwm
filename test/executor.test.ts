@@ -2,26 +2,34 @@ import { describe, expect, it } from "vitest";
 import { Executor, type SafetyPolicy } from "../src/actions/executor.ts";
 import { actionHandlers } from "../src/actions/handlers.ts";
 import type { Plan, PlanOrigin, Step } from "../src/actions/schema.ts";
+import type { PageControl } from "../src/browser/types.ts";
 import { CancelledError } from "../src/core/types.ts";
 import type { ElementLocator } from "../src/vision/locator.ts";
-import { fakeApps, fakeDesktop, windowInfo } from "./helpers.ts";
+import { fakeApps, fakeBrowser, fakeDesktop, TABS, windowInfo } from "./helpers.ts";
 
 const policy: SafetyPolicy = { confirm: "risky", terminals: ["kitty"] };
 
 function setup(
-  options: { answer?: boolean; focusedApp?: string; locate?: ElementLocator["locate"] } = {},
+  options: {
+    answer?: boolean;
+    focusedApp?: string;
+    locate?: ElementLocator["locate"];
+    page?: Partial<PageControl>;
+  } = {},
 ) {
   const { desktop, calls } = fakeDesktop([
     windowInfo({ id: 5, app: options.focusedApp ?? "firefox", focused: true }),
     windowInfo({ id: 6, app: "kitty", title: "shell" }),
   ]);
   const { apps, launched } = fakeApps();
+  const { browser, calls: browserCalls } = fakeBrowser(TABS, options.page);
   const questions: string[] = [];
   const notes: string[] = [];
   const executor = new Executor({
     desktop,
     apps,
     locator: { locate: options.locate ?? (async () => ({ x: 10, y: 20 })) },
+    browser,
     handlers: actionHandlers,
     policy,
     confirm: async (question) => {
@@ -35,7 +43,7 @@ function setup(
     const plan: Plan = { steps, origin, request: "test" };
     return executor.execute(plan, new AbortController().signal);
   };
-  return { run, calls, questions, launched, notes, executor };
+  return { run, calls, browserCalls, questions, launched, notes, executor };
 }
 
 describe("Executor", () => {
@@ -146,6 +154,7 @@ describe("Executor", () => {
       desktop,
       apps: fakeApps().apps,
       locator: { locate: async () => undefined },
+      browser: fakeBrowser().browser,
       handlers: actionHandlers,
       policy: { ...policy, confirm: "never" },
       confirm: async () => {
@@ -166,6 +175,7 @@ describe("Executor", () => {
       desktop,
       apps: fakeApps().apps,
       locator: { locate: async () => undefined },
+      browser: fakeBrowser().browser,
       handlers: actionHandlers,
       policy,
       confirm: async () => true,

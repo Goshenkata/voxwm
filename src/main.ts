@@ -144,6 +144,69 @@ program
     console.log(await windowsText());
   });
 
+const browserCommand = program.command("browser").description("the browser extension bridge");
+
+browserCommand
+  .command("install")
+  .description("build the extensions and register voxwm with Chromium and Firefox")
+  .option(
+    "--chromium-flags",
+    "also enable remote debugging and load the extension in chromium-flags.conf",
+  )
+  .action(async (options: { chromiumFlags?: boolean }) => {
+    const { installBrowserBridge, FIREFOX_SYSTEM_DIR, FIREFOX_ID } = await import(
+      "./browser/install.ts"
+    );
+    const result = await installBrowserBridge({ chromiumFlags: options.chromiumFlags ?? false });
+    console.log(`Chromium extension: ${result.chromiumDir} (id ${result.chromiumId})`);
+    for (const line of result.flagsAdded) console.log(`  added to chromium-flags.conf: ${line}`);
+    console.log(`Firefox extension:  ${result.firefoxXpi}`);
+    console.log("To install it in Firefox (unsigned add-ons load only from the system folder):");
+    console.log(
+      `  sudo install -Dm644 ${result.firefoxXpi} "${FIREFOX_SYSTEM_DIR}/${FIREFOX_ID}.xpi"`,
+    );
+  });
+
+browserCommand
+  .command("tabs")
+  .description("list the tabs of the connected browsers")
+  .action(async () => {
+    const { NativeTabSource } = await import("./browser/bridge.ts");
+    const { paths } = await import("./config/paths.ts");
+    const tabs = await new NativeTabSource(paths.browserSocketDir()).tabs(
+      AbortSignal.timeout(5_000),
+    );
+    if (tabs.length === 0) console.log("no browser connected");
+    for (const t of tabs)
+      console.log(
+        `${t.browser} ${t.windowFocused ? "*" : " "}${t.active ? ">" : " "} ${t.index + 1}. ${t.title}  ${t.url}`,
+      );
+  });
+
+program
+  .command("browser-host", { hidden: true })
+  .description("native messaging host; started by the browser extension")
+  .allowUnknownOption()
+  .argument("[args...]")
+  .action(async () => {
+    const { appendFile, mkdir } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    const { paths } = await import("./config/paths.ts");
+    const { runHost } = await import("./browser/host.ts");
+    const logFile = join(paths.stateDir(), "browser-host.log");
+    await mkdir(paths.stateDir(), { recursive: true });
+    const log = (message: string) =>
+      void appendFile(logFile, `${new Date().toISOString()} [${process.pid}] ${message}\n`).catch(
+        () => {},
+      );
+    try {
+      await runHost({ input: process.stdin, write: (chunk) => process.stdout.write(chunk), log });
+    } catch (error) {
+      log(`stopped: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 1;
+    }
+  });
+
 program
   .command("transcribe")
   .description("run an audio file through voice detection and Whisper")

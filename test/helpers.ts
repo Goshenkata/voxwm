@@ -1,5 +1,12 @@
 import { formatCombo } from "../src/actions/keys.ts";
 import type { AppCatalog, AppEntry } from "../src/apps/catalog.ts";
+import { FuzzyTabMatcher } from "../src/browser/match.ts";
+import type {
+  BrowserName,
+  BrowserServices,
+  BrowserTab,
+  PageControl,
+} from "../src/browser/types.ts";
 import type { Desktop, WindowInfo, WorkspaceInfo } from "../src/desktop/types.ts";
 import type { DesktopSnapshot, ResolveContext } from "../src/intent/types.ts";
 
@@ -57,11 +64,58 @@ export function fakeApps(names: string[] = ["Firefox", "Chromium", "kitty"]) {
   return { apps, launched };
 }
 
-export function resolveContext(windows: WindowInfo[] = [], apps = fakeApps().apps): ResolveContext {
+export function tab(partial: Partial<BrowserTab> & { id: number; title: string }): BrowserTab {
+  return {
+    browser: "firefox",
+    windowId: 1,
+    index: partial.id - 1,
+    url: "",
+    active: false,
+    windowFocused: true,
+    ...partial,
+  };
+}
+
+export const TABS: BrowserTab[] = [
+  tab({ id: 1, title: "voxwm/README.md at main", url: "https://github.com/x/voxwm", active: true }),
+  tab({ id: 2, title: "Inbox (3) - Gmail", url: "https://mail.google.com/mail/u/0/" }),
+  tab({ id: 3, title: "Lo-fi beats - YouTube", url: "https://www.youtube.com/watch?v=1" }),
+];
+
+/** Browsers with fixed tabs that record what they are asked to do. */
+export function fakeBrowser(
+  tabs: BrowserTab[] = TABS,
+  page: Partial<PageControl> = {},
+  connected: BrowserName[] = ["firefox"],
+) {
+  const calls: string[] = [];
+  const record = (line: string) => async () => void calls.push(line);
+  const browser: BrowserServices = {
+    matcher: new FuzzyTabMatcher(0.4),
+    strictMatcher: new FuzzyTabMatcher(0.4),
+    tabs: {
+      tabs: async () => tabs,
+      connected: async () => connected,
+      activate: (t) => record(`tab: activate ${t.id}`)(),
+      activateNumber: (b, n) => record(`tab: ${b} number ${n}`)(),
+      close: (t) => record(`tab: close ${t.id}`)(),
+      open: (b, url, newTab) => record(`tab: ${b} open ${url}${newTab ? " new" : ""}`)(),
+      search: (b, q) => record(`tab: ${b} search ${q}`)(),
+    },
+    page: { handles: () => false, click: async () => false, elements: async () => [], ...page },
+  };
+  return { browser, calls };
+}
+
+export function resolveContext(
+  windows: WindowInfo[] = [],
+  apps = fakeApps().apps,
+  browser = fakeBrowser().browser,
+): ResolveContext {
   const snapshot: DesktopSnapshot = {
     windows,
     workspaces: WORKSPACES,
     focused: windows.find((w) => w.focused),
   };
-  return { snapshot: async () => snapshot, apps, signal: new AbortController().signal };
+  return { snapshot: async () => snapshot, apps, browser, signal: new AbortController().signal };
 }

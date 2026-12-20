@@ -1,5 +1,6 @@
 import type { Plan } from "../actions/schema.ts";
 import type { AppCatalog } from "../apps/catalog.ts";
+import type { BrowserServices } from "../browser/types.ts";
 import type { WindowInfo, WorkspaceInfo } from "../desktop/types.ts";
 
 /** Commands about voxwm itself rather than the desktop. */
@@ -27,6 +28,7 @@ export interface ResolveContext {
   /** Fetched on first use and then reused for this utterance. */
   snapshot(): Promise<DesktopSnapshot>;
   readonly apps: AppCatalog;
+  readonly browser: BrowserServices;
   readonly signal: AbortSignal;
 }
 

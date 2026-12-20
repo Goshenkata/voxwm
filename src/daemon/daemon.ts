@@ -9,6 +9,7 @@ import type { Plan } from "../actions/schema.ts";
 import type { AppCatalog } from "../apps/catalog.ts";
 import { type SegmenterEvent, UtteranceSegmenter } from "../audio/segmenter.ts";
 import type { AudioSource, AudioStream, VoiceDetector } from "../audio/types.ts";
+import type { BrowserServices } from "../browser/types.ts";
 import type { Config } from "../config/schema.ts";
 import { errorMessage, isAbortLike } from "../core/types.ts";
 import type { Desktop } from "../desktop/types.ts";
@@ -30,6 +31,7 @@ export interface DaemonDeps {
   readonly transcriber: Transcriber;
   readonly router: IntentRouter;
   readonly apps: AppCatalog;
+  readonly browser: BrowserServices;
   readonly notifier: Notifier;
   readonly log: Logger;
   /** Builds the executor; the daemon supplies how confirmations are asked. */
@@ -223,12 +225,13 @@ export class VoxDaemon implements ControlTarget {
   async #runCommand(utterance: Utterance): Promise<string> {
     const job = new AbortController();
     this.#job = job;
-    const { desktop, router, apps, log } = this.#deps;
+    const { desktop, router, apps, browser, log } = this.#deps;
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
     try {
       this.#setStatus("thinking", utterance.text);
-      const context = { snapshot: lazySnapshot(desktop.wm, job.signal), apps, signal: job.signal };
+      const snapshot = lazySnapshot(desktop.wm, job.signal);
+      const context = { snapshot, apps, browser, signal: job.signal };
       const intent = await router.resolve(utterance, context);
       const resolveMs = elapsed();
       if (intent.kind === "control") return this.#control(intent.command);

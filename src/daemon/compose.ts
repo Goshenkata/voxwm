@@ -10,6 +10,8 @@ import { actionHandlers } from "../actions/handlers.ts";
 import { type AppCatalog, DesktopAppCatalog } from "../apps/catalog.ts";
 import { PipeWireSource } from "../audio/pipewire.ts";
 import { SileroVad } from "../audio/silero.ts";
+import { createBrowserServices, dryRunBrowser } from "../browser/services.ts";
+import type { BrowserServices } from "../browser/types.ts";
 import { modelUrl } from "../config/load.ts";
 import { paths } from "../config/paths.ts";
 import type { Config } from "../config/schema.ts";
@@ -43,7 +45,11 @@ export async function createLogger(config: Config, foreground: boolean): Promise
 }
 
 /** The parts that turn text into actions, shared by the daemon and `voxwm plan`. */
-export async function createCommandParts(config: Config, desktop: Desktop) {
+export async function createCommandParts(
+  config: Config,
+  desktop: Desktop,
+  browser: BrowserServices = createBrowserServices(config),
+) {
   const apps: AppCatalog = await DesktopAppCatalog.load(config.apps);
   const plannerOllama = new OllamaClient(
     modelUrl(config.planner, config),
@@ -74,7 +80,7 @@ export async function createCommandParts(config: Config, desktop: Desktop) {
         },
       )
     : new DisabledLocator();
-  return { apps, router: new IntentRouter(resolvers), locator };
+  return { apps, router: new IntentRouter(resolvers), locator, browser };
 }
 
 export async function createDaemon(config: Config, options: ComposeOptions = {}) {
@@ -83,11 +89,16 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
   const desktop = options.dryRun
     ? dryRunDesktop(realDesktop, (line) => log.info(`[dry run] ${line}`))
     : realDesktop;
-  const { apps, router, locator } = await createCommandParts(config, desktop);
+  const realBrowser = createBrowserServices(config);
+  const browser = options.dryRun
+    ? dryRunBrowser(realBrowser, (line) => log.info(`[dry run] ${line}`))
+    : realBrowser;
+  const { apps, router, locator } = await createCommandParts(config, desktop, browser);
   const daemon = new VoxDaemon({
     config,
     desktop,
     apps,
+    browser,
     router,
     log,
     audio: new PipeWireSource(config.audio.target),
@@ -104,6 +115,7 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
         desktop,
         apps,
         locator,
+        browser,
         handlers: actionHandlers,
         policy: config.safety,
         confirm,

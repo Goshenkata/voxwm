@@ -7,6 +7,9 @@
 import { execFileSync } from "node:child_process";
 import type { Step } from "../src/actions/schema.ts";
 import type { AppCatalog } from "../src/apps/catalog.ts";
+import { NO_TABS } from "../src/browser/bridge.ts";
+import { FuzzyTabMatcher } from "../src/browser/match.ts";
+import { NO_PAGE } from "../src/browser/types.ts";
 import { toUtterance } from "../src/intent/normalize.ts";
 import { OllamaPlanner } from "../src/intent/planner.ts";
 import type { DesktopSnapshot, Intent } from "../src/intent/types.ts";
@@ -162,6 +165,12 @@ for (const spec of process.argv.slice(2).map(parseSpec)) {
       const intent = await planner.resolve(toUtterance(text), {
         snapshot: async () => snapshot,
         apps,
+        browser: {
+          tabs: NO_TABS,
+          matcher: new FuzzyTabMatcher(0.4),
+          strictMatcher: new FuzzyTabMatcher(0.4),
+          page: NO_PAGE,
+        },
         signal: AbortSignal.timeout(180_000),
       });
       return { intent, ms: performance.now() - started };

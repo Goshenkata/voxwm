@@ -1,5 +1,6 @@
 /** Runs a plan's steps in order, asking for confirmation where the safety policy says to. */
 import type { AppCatalog } from "../apps/catalog.ts";
+import type { BrowserServices } from "../browser/types.ts";
 import { CancelledError } from "../core/types.ts";
 import type { Desktop } from "../desktop/types.ts";
 import { lazySnapshot } from "../intent/router.ts";
@@ -26,6 +27,7 @@ export interface ExecutorDeps {
   readonly desktop: Desktop;
   readonly apps: AppCatalog;
   readonly locator: ElementLocator;
+  readonly browser: BrowserServices;
   readonly handlers: ActionHandlers;
   readonly policy: SafetyPolicy;
   readonly confirm: Confirm;
@@ -45,7 +47,7 @@ export class Executor {
   }
 
   async execute(plan: Plan, signal: AbortSignal): Promise<void> {
-    const { desktop, apps, locator, policy, confirm, notify, onStep } = this.#deps;
+    const { desktop, apps, locator, browser, policy, confirm, notify, onStep } = this.#deps;
     const terminals = new Set(policy.terminals.map((t) => t.toLowerCase()));
     for (const step of plan.steps) {
       signal.throwIfAborted();
@@ -61,7 +63,16 @@ export class Executor {
         if (risk === "safe") return;
         if (!(await confirm(question, signal))) throw new CancelledError("not confirmed");
       };
-      const context: ActionContext = { desktop, apps, locator, signal, snapshot, gate, notify };
+      const context: ActionContext = {
+        desktop,
+        apps,
+        locator,
+        browser,
+        signal,
+        snapshot,
+        gate,
+        notify,
+      };
       onStep?.(description);
       if (!handler.gatesItself) await gate();
       await handler.run(step, context);

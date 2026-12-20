@@ -72,6 +72,34 @@ export const WindowCommand = z
   .object({ action: z.literal("window"), op: z.enum(WINDOW_OPS), window: TargetWindow })
   .describe("Change a window or its layout. fullscreen, floating and sticky toggle.");
 
+export const SwitchTab = z
+  .object({
+    action: z.literal("switch_tab"),
+    tab: z.string().min(1).max(80).optional().describe("words from the tab's title or site"),
+    number: z.number().int().min(1).max(9).optional().describe("position in the window; 9 = last"),
+  })
+  .refine((s) => (s.tab === undefined) !== (s.number === undefined), "give tab or number")
+  .describe("Switch to a browser tab by its title or site, or by its number.");
+
+export const CloseTab = z
+  .object({
+    action: z.literal("close_tab"),
+    tab: z.string().min(1).max(80).describe("words from the tab's title or site"),
+  })
+  .describe("Close a browser tab by its title or site.");
+
+export const OpenUrl = z
+  .object({
+    action: z.literal("open_url"),
+    url: z.string().min(3).max(500).describe("web address, e.g. github.com/settings"),
+    new_tab: z.boolean().optional(),
+  })
+  .describe("Open a web address in the browser.");
+
+export const WebSearch = z
+  .object({ action: z.literal("web_search"), query: z.string().min(1).max(200) })
+  .describe("Search the web with the browser's search engine.");
+
 export const ShowWindows = z
   .object({ action: z.literal("show_windows") })
   .describe("Show the user which windows are open on each workspace.");
@@ -153,6 +181,10 @@ export const StepSchema = z.discriminatedUnion("action", [
   Click,
   Wait,
   ShowWindows,
+  SwitchTab,
+  CloseTab,
+  OpenUrl,
+  WebSearch,
 ]);
 
 export type Step = z.infer<typeof StepSchema>;

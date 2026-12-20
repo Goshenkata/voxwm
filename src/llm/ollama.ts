@@ -1,6 +1,6 @@
 /**
- * A small client for Ollama's /api/chat with structured output: `format` takes a JSON schema and
- * Ollama constrains generation to it, so replies always parse.
+ * A small client for Ollama's /api/chat with structured output (`format` takes a JSON schema and
+ * Ollama constrains generation to it, so replies always parse) and /api/embed.
  */
 import { z } from "zod";
 
@@ -24,6 +24,7 @@ export interface ChatRequest {
 }
 
 const Reply = z.object({ message: z.object({ content: z.string() }) });
+const Embeddings = z.object({ embeddings: z.array(z.array(z.number())) });
 
 export class OllamaClient {
   readonly #url: string;
@@ -61,6 +62,28 @@ export class OllamaClient {
       );
     }
     return Reply.parse(await response.json()).message.content;
+  }
+
+  /** One embedding vector per input, from /api/embed. */
+  async embed(
+    model: string,
+    input: readonly string[],
+    { signal, timeoutMs }: { signal?: AbortSignal; timeoutMs: number },
+  ): Promise<number[][]> {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const response = await fetch(new URL("/api/embed", this.#url), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      body: JSON.stringify({ model, input, keep_alive: this.#keepAlive }),
+    });
+    if (!response.ok) {
+      throw new Error(
+        `Ollama returned ${response.status}: ${(await response.text()).slice(0, 300)}`,
+      );
+    }
+    return Embeddings.parse(await response.json()).embeddings;
   }
 
   /** Asks for JSON matching `schema` and validates it; retries once with the validation error. */

@@ -62,6 +62,98 @@ async function windowTarget(
   return match.focused ? {} : { window: match.app || match.title };
 }
 
+/** Whether some open tab matches a description (fuzzy, then embeddings). */
+async function hasTab(words: string, ctx: ResolveContext, strict = false): Promise<boolean> {
+  const tabs = await ctx.browser.tabs.tabs(ctx.signal);
+  const matcher = strict ? ctx.browser.strictMatcher : ctx.browser.matcher;
+  return tabs.length > 0 && (await matcher.find(words, tabs, ctx.signal)) !== undefined;
+}
+
+const ORDINALS: Readonly<Record<string, number>> = {
+  first: 1,
+  second: 2,
+  third: 3,
+  fourth: 4,
+  fifth: 5,
+  sixth: 6,
+  seventh: 7,
+  eighth: 8,
+  last: 9,
+};
+
+/** A web address in what was said: "github.com/x" as written, or "github dot com" spoken. */
+export function spokenAddress(utterance: Utterance): string | undefined {
+  const written = /\b((?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s]*)?)/i.exec(utterance.raw)?.[1];
+  if (written) return written.replace(/[.,;!?]+$/, "");
+  const spoken =
+    /\b((?:[a-z0-9-]+ dot )+(?:com|org|net|io|dev|ai|app|co|uk|de|bg|eu|gov|edu))\b/.exec(
+      utterance.text,
+    )?.[1];
+  return spoken?.replace(/ dot /g, ".");
+}
+
+const BROWSER_RULES: readonly Rule[] = [
+  {
+    id: "tab-number",
+    pattern:
+      /^(?:go to |switch to |open |show )?(?:the )?(?:tab (?:number )?(\w+)|(first|second|third|fourth|fifth|sixth|seventh|eighth|last) tab)$/,
+    build: (m, u) => {
+      const number = m[1] ? parseNumber(m[1]) : ORDINALS[m[2] ?? ""];
+      return number && number >= 1 && number <= 9
+        ? plan(u, { action: "switch_tab", number })
+        : undefined;
+    },
+  },
+  {
+    id: "tab-switch",
+    pattern:
+      /^(?:go to|switch to|open|show|find|bring up)(?: the| my)? (.+?) tab$|^(?:go to |switch to )?tab (.+)$/,
+    build: async (m, u, ctx) => {
+      const words = m[1] ?? m[2] ?? "";
+      return (await hasTab(words, ctx)) ? plan(u, { action: "switch_tab", tab: words }) : undefined;
+    },
+  },
+  {
+    id: "tab-close",
+    pattern: /^close(?: the| my)? (.+?) tab$/,
+    build: async (m, u, ctx) => {
+      const words = m[1] ?? "";
+      return (await hasTab(words, ctx, true))
+        ? plan(u, { action: "close_tab", tab: words })
+        : undefined;
+    },
+  },
+  {
+    id: "open-url",
+    pattern: /^(go to|open|visit|browse to|navigate to|load) (.+)$/,
+    build: (m, u) => {
+      const url = spokenAddress(u);
+      // "open X" gets a new tab; "go to X" replaces the current page.
+      return url ? plan(u, { action: "open_url", url, new_tab: m[1] === "open" }) : undefined;
+    },
+  },
+  {
+    id: "web-search",
+    pattern: /^(?:search|google|look up|search the web) (?:for )?(.+)$/,
+    build: (_m, u) => {
+      const query = rawAfter(
+        u.raw,
+        /\b(?:search the web|search|google|look up)\b(?:\s+for\b)?[\s,:]*/i,
+      );
+      return query ? plan(u, { action: "web_search", query }) : undefined;
+    },
+  },
+  {
+    id: "click",
+    pattern: /^(?:click|tap|click on|press on) (.+)$/,
+    build: (m, u) =>
+      plan(u, {
+        action: "click",
+        target: rawAfter(u.raw, /\b(?:click on|click|tap|press on)\b[\s,:]*/i) || (m[1] ?? ""),
+      }),
+  },
+];
+
 const DIRECTION = "(left|right|up|down)";
 /** An optional window name before a direction: "move (firefox )(to the )left". */
 const TARGET_THEN = "(?:(.+?) )??";
@@ -193,6 +285,7 @@ export const BUILTIN_RULES: readonly Rule[] = [
       build: (_m, u) => plan(u, { action: "key", combos: [...combos] }),
     }),
   ),
+  ...BROWSER_RULES,
   ...WINDOW_PHRASES.map(
     ([pattern, op]): Rule => ({
       id: `window:${op}`,

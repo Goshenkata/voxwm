@@ -66,6 +66,29 @@ export const ConfigSchema = z.object({
     enabled: z.boolean().default(true),
   }).strict(),
 
+  /** The voxwm browser extension (tabs) and Chromium page control. Left out: off. */
+  browser: z
+    .object({
+      enabled: z.boolean().default(true),
+      /** Fuse.js threshold for tab titles: 0 exact … 1 anything. */
+      fuzzy_threshold: z.number().min(0).max(1).default(0.4),
+      /** Embedding model for tabs the fuzzy match misses ("my email" → Gmail). Left out: off. */
+      embedding: z
+        .object({
+          url: z.string().url().optional(),
+          model: z.string().min(1),
+          min_similarity: z.number().min(-1).max(1).default(0.2),
+          min_margin: z.number().min(0).max(1).default(0.05),
+          timeout_ms: Millis.default(5_000),
+        })
+        .strict()
+        .optional(),
+      /** Chromium's remote debugging address, for clicking page elements by name. Left out: off. */
+      cdp_url: z.string().url().optional(),
+    })
+    .strict()
+    .prefault({ enabled: false }),
+
   safety: z
     .object({
       /** "risky": ask before a planned Enter, destructive shortcut or click. */
