@@ -70,7 +70,6 @@ export const REF_ATTRIBUTE = "data-voxwm-ref";
  * elements, on-screen ones top to bottom first, and tags each with `data-voxwm-ref`.
  */
 function tagElements({ limit, attribute }: { limit: number; attribute: string }): PageElement[] {
-  for (const old of document.querySelectorAll(`[${attribute}]`)) old.removeAttribute(attribute);
   const roles = [
     "button",
     "link",
@@ -166,15 +165,20 @@ function tagElements({ limit, attribute }: { limit: number; attribute: string })
     ...items.filter((i) => !i.visible),
   ];
   const out: PageElement[] = [];
+  const keep = new Set<Element>();
   for (const { el } of ordered) {
     const name = nameOf(el).slice(0, 60);
     const value = clean(fieldValue(el)).slice(0, 60);
     if (!name && !value) continue;
     const ref = out.length + 1;
-    el.setAttribute(attribute, String(ref));
+    // Only touch the page where the number changed, so repeated views don't churn the DOM.
+    if (el.getAttribute(attribute) !== String(ref)) el.setAttribute(attribute, String(ref));
+    keep.add(el);
     out.push({ ref, role: roleOf(el), name, value });
     if (out.length >= limit) break;
   }
+  for (const old of document.querySelectorAll(`[${attribute}]`))
+    if (!keep.has(old)) old.removeAttribute(attribute);
   return out;
 }
 

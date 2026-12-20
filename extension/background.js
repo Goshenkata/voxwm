@@ -154,8 +154,6 @@ function voxwmPage({ op, target, limit = 60, action }) {
   };
 
   if (op === "elements") {
-    for (const old of document.querySelectorAll("[data-voxwm-ref]"))
-      old.removeAttribute("data-voxwm-ref");
     const boxes = controls.map((el) => ({ el, box: el.getBoundingClientRect(), on: onScreen(el) }));
     // Top to bottom, left to right within a row (items whose tops are within a few pixels).
     const rows = [];
@@ -169,15 +167,20 @@ function voxwmPage({ op, target, limit = 60, action }) {
       ...boxes.filter((c) => !c.on),
     ];
     const items = [];
+    const keep = new Set();
     for (const { el } of ordered) {
       const name = (names(el)[0] ?? "").slice(0, 60);
       const value = clean(valueOf(el)).slice(0, 60);
       if (!name && !value) continue;
       const ref = items.length + 1;
-      el.setAttribute("data-voxwm-ref", String(ref));
+      // Only touch the page where the number changed, so repeated views don't churn the DOM.
+      if (el.getAttribute("data-voxwm-ref") !== String(ref)) el.setAttribute("data-voxwm-ref", String(ref));
+      keep.add(el);
       items.push({ ref, role: roleOf(el), name, value });
       if (items.length >= limit) break;
     }
+    for (const old of document.querySelectorAll("[data-voxwm-ref]"))
+      if (!keep.has(old)) old.removeAttribute("data-voxwm-ref");
     return items;
   }
 
