@@ -188,7 +188,13 @@ export class VoxDaemon implements ControlTarget {
     if (event.type === "speech-start" && idle && !this.#handingOff) this.#setStatus("hearing");
     if (event.type === "discarded") {
       const handoff = this.#takeHandoff();
-      void handoff.then((h) => h?.abandon()).catch((error) => this.#handoffFailed(error));
+      void handoff
+        .then(async (h) => {
+          if (!h) return;
+          this.#deps.log.debug({ target: h.target.name }, "handoff abandoned");
+          await h.abandon();
+        })
+        .catch((error) => this.#handoffFailed(error));
       if (idle) this.#settle();
     }
     if (event.type === "utterance") {
@@ -217,7 +223,15 @@ export class VoxDaemon implements ControlTarget {
     const { pause_ms, max_ms } = this.#deps.config.dictation;
     this.#segmenter.setEndpointing({ minSilenceMs: pause_ms, maxUtteranceMs: max_ms });
     await handoff.start();
-    this.#deps.log.info({ target: target.name }, target.trigger ? "handed off" : "staying quiet");
+    this.#deps.log.info(
+      {
+        target: target.name,
+        app: focused.app,
+        title: focused.title,
+        workspace: focused.workspace,
+      },
+      target.trigger ? "handed off" : "staying quiet",
+    );
     if (target.trigger) {
       this.#handingOff = true;
       this.#setStatus("acting", `${target.name} is listening`);
@@ -255,19 +269,29 @@ export class VoxDaemon implements ControlTarget {
       return;
     }
     const utterance = toUtterance(raw, this.#commandWord);
-    this.#deps.log.info({ raw, ms: Math.round(performance.now() - started) }, "heard");
+    this.#deps.log.info(
+      {
+        raw,
+        addressed: Boolean(utterance.addressed),
+        ms: Math.round(performance.now() - started),
+      },
+      "heard",
+    );
     const app = await handoff;
     if (app) {
       // The app heard it too. A command for voxwm ("computer, …", "stop listening") throws the
       // app's recording away; anything else is the app's to send.
       if (!utterance.addressed && !this.#isControl(utterance)) {
         await app.finish().catch((error) => this.#handoffFailed(error));
+        this.#deps.log.info({ target: app.target.name }, "handoff finished");
         this.#settle(app.target.trigger ? `sent to ${app.target.name}` : undefined);
         return;
       }
       await app.cancel().catch((error) => this.#handoffFailed(error));
+      this.#deps.log.info({ target: app.target.name }, "handoff cancelled");
     }
     if (isNoise(utterance)) {
+      this.#deps.log.debug({ raw }, "ignored noise");
       if (!this.#job && !this.#confirmation) this.#settle();
       return;
     }

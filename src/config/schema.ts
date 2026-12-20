@@ -336,7 +336,12 @@ export const ConfigSchema = z.object({
       level: z.enum(["trace", "debug", "info", "warn", "error"]).default("info"),
       /** Defaults to $XDG_STATE_HOME/voxwm/daemon.log. */
       file: z.string().optional(),
+      /** Also write to systemd-journald via systemd-cat (`journalctl --user -t voxwm`). */
+      journal: z.boolean().default(true),
+      /** Syslog identifier used in journald (`journalctl --user -t <identifier>`). */
+      journal_identifier: z.string().min(1).default("voxwm"),
     })
+    .strict()
     .prefault({}),
 });
 

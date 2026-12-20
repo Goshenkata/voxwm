@@ -12,7 +12,7 @@ export interface RunOptions {
 
 export async function runDaemon(options: RunOptions): Promise<void> {
   const config = await loadConfig();
-  const { daemon, log, desktop } = await createDaemon(config, {
+  const { daemon, log, desktop, closeLog } = await createDaemon(config, {
     dryRun: options.dryRun ?? false,
     foreground: options.foreground ?? false,
   });
@@ -27,6 +27,7 @@ export async function runDaemon(options: RunOptions): Promise<void> {
     server.close();
     await daemon.shutdown();
     log.flush();
+    await closeLog();
     process.exit(0);
   };
   daemon.onQuit(() => void shutdown("quit requested"));

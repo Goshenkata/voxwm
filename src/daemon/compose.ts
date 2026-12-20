@@ -69,6 +69,7 @@ import {
 import type { SessionMatcher, SessionProvider, SessionServices } from "../sessions/types.ts";
 import { WhisperServerTranscriber } from "../stt/whisper-server.ts";
 import { NotifySendNotifier, SilentNotifier } from "../ui/notifier.ts";
+import { createJournalSink } from "../util/journal.ts";
 import { DisabledLocator, type ElementLocator, OllamaVisionLocator } from "../vision/locator.ts";
 import { VoxDaemon } from "./daemon.ts";
 
@@ -78,14 +79,30 @@ export interface ComposeOptions {
   readonly foreground?: boolean;
 }
 
-export async function createLogger(config: Config, foreground: boolean): Promise<Logger> {
-  if (foreground) return pino({ level: config.log.level }, pino.destination(2));
+export interface LoggerHandle {
+  readonly log: Logger;
+  close(): Promise<void>;
+}
+
+export async function createLogger(config: Config, foreground: boolean): Promise<LoggerHandle> {
+  if (foreground) {
+    return { log: pino({ level: config.log.level }, pino.destination(2)), close: async () => {} };
+  }
   const file = config.log.file ?? join(paths.stateDir(), "daemon.log");
   await mkdir(join(file, ".."), { recursive: true });
-  return pino(
-    { level: config.log.level },
-    pino.destination({ dest: file, mkdir: true, sync: false }),
-  );
+  const fileDest = pino.destination({ dest: file, mkdir: true, sync: false });
+  if (!config.log.journal) {
+    return { log: pino({ level: config.log.level }, fileDest), close: async () => {} };
+  }
+  const journal = createJournalSink({ identifier: config.log.journal_identifier });
+  const stream = pino.multistream([
+    { level: config.log.level, stream: fileDest },
+    { level: config.log.level, stream: journal.stream },
+  ]);
+  return {
+    log: pino({ level: config.log.level }, stream),
+    close: () => journal.close(),
+  };
 }
 
 function createSessionServices(
@@ -291,7 +308,7 @@ function voiceTargetRule(t: Config["dictation"]["targets"][number]): VoiceTarget
 }
 
 export async function createDaemon(config: Config, options: ComposeOptions = {}) {
-  const log = await createLogger(config, options.foreground ?? false);
+  const { log, close: closeLog } = await createLogger(config, options.foreground ?? false);
   const realDesktop = createDesktop();
   const desktop = options.dryRun
     ? dryRunDesktop(realDesktop, (line) => log.info(`[dry run] ${line}`))
@@ -345,5 +362,5 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
         notify: (title, body) => new NotifySendNotifier().notify(title, body, "low"),
       }),
   });
-  return { daemon, log, desktop };
+  return { daemon, log, desktop, closeLog };
 }

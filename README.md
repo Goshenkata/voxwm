@@ -187,6 +187,8 @@ voxwm browser tabs        list the tabs of every connected browser
 
 `~/.config/voxwm/config.yaml`, created from [config.example.yaml](config.example.yaml) on first
 run. Servers and models are only set there; nothing is hardcoded. Run `voxwm restart` after editing.
+Logs go to `~/.local/state/voxwm/daemon.log` and (with `log.journal: true`, the default) to
+systemd-journald: `journalctl --user -t voxwm -f` (or `journalctl --user -t voxwm --since "5 min ago"`).
 
 ## Setup
 
