@@ -69,6 +69,27 @@ github.com", "put the terminal next to firefox", "click the sign in button". Sen
 several commands always go to the planner: "go to workspace 1, open a terminal and update the
 system, then make firefox fullscreen".
 
+### Agent sessions (Claude Code, Claude Desktop, …)
+
+voxwm discovers live sessions from enabled `SessionProvider`s (configured under
+`integrations.sessions`) and lists them under the window they live in:
+
+| | |
+|---|---|
+| Switch by name | "go to the voice dictation session", "switch to the database conversation", "go to my billing chat", "go to session voxwm" |
+| By app / topic | "switch to the claude session about the database" (optional provider narrowing; matched by title, folder, and meaning via EmbeddingGemma) |
+
+Matching uses the same fuzzy-then-embedding chain as browser tabs (reusing `browser.embedding` by
+default), with duplicate titles across providers resolved by focused window and current workspace.
+Built-in providers:
+
+- **`claude-code`:** reads live CLI sessions from `~/.claude/sessions/<pid>.json` (checking PID
+  liveness and `/proc/<pid>/stat` start time; never reading `*.key` files), pairs them to kitty
+  tabs/panes via kitty remote control, and focuses the tab, pane and OS window.
+- **`claude-desktop`:** lists `claude-desktop` sessions under `com.anthropic.Claude`; switching
+  focuses the Claude Desktop window and notifies that picking an individual Desktop session isn't
+  supported yet.
+
 ### What the planner sees
 
 `voxwm view` prints it: the system (distribution, package managers, terminal, browser, editor),
@@ -94,6 +115,9 @@ Workspace 9 (current):
   programs (vim, htop) show only their name. So "that folder doesn't exist, list /etc instead" or
   "run that again with sudo" work, and "quit vim" presses Escape and types `:q` instead of
   closing the terminal. Needs kitty's remote control, see [kitty setup](#kitty-setup).
+- **Agent sessions:** under each host window, one line per live session
+  (`<kind>: "<title>" [<status>][ [current]] in <~/cwd>`, e.g. `claude session: "…" [idle] in ~/.pi`).
+  Configured under `integrations.sessions`.
 
 - **Chat windows with their own voice input (Claude Code):** voxwm doesn't type or act on what
   you say there. When you start talking it presses Claude Code's push-to-talk key, and presses it
@@ -260,7 +284,8 @@ differently.
 | `src/desktop/` | `types.ts` the Desktop interfaces; `i3-compatible.ts` one window manager class for i3 and Sway; `x11.ts`, `wayland.ts` input and capture; `backends.ts` the only place that tells i3 from Sway |
 | `src/audio/` | PipeWire capture, Silero VAD, the utterance segmenter |
 | `src/intent/` | transcript cleanup, fixed-phrase rules, the Ollama planner, the router |
-| `src/integrations/` | `types.ts` the `WindowIntegration` interface; `view.ts` the planner's desktop view; one file per kind of app (`browser.ts`, …) |
+| `src/integrations/` | `types.ts` the `WindowIntegration` interface; `view.ts` the planner's desktop view; one file per kind of app (`browser.ts`, `kitty.ts`, …) |
+| `src/sessions/` | `types.ts` the `SessionProvider` & `SessionServices` interfaces; `registry.ts` multi-provider lookup & matching; `integration.ts` view lines; providers (`claude.ts`, …) |
 | `src/apps/` | the app catalog, role apps (terminal, browser), system facts for the planner |
 | `src/daemon/` | the daemon's state machine, `rounds.ts` (plan, run, look, plan again), `compose.ts` (builds everything from the settings) |
 | `src/browser/` | `types.ts` the browser interfaces; `host.ts` the native-messaging host the extension starts; `bridge.ts` voxwm's side of it; `match.ts` text and embedding tab matching; `page.ts` Playwright page clicks; `install.ts` |
@@ -270,9 +295,7 @@ differently.
 **Add an action:** a schema in `actions/schema.ts` (listed in `StepSchema`) and a handler in
 `actions/handlers.ts`; the compiler refuses a missing handler, and the planner's prompt and JSON
 schema pick it up automatically. **Add a session type:** a `DesktopBackend` in `desktop/backends.ts`.
-**Add a phrase:** a rule in `intent/rules.ts`, or a macro in the settings. **Teach voxwm about
-an app:** a `WindowIntegration` in `src/integrations/` (lines under its windows, and optionally
-taking dictation), added to the list in `daemon/compose.ts`.
+**Add a phrase:** a rule in `intent/rules.ts`, or a macro in the settings. **Teach voxwm about an app:** a `WindowIntegration` in `src/integrations/` (lines under its windows, and optionally taking dictation), added to the list in `daemon/compose.ts`. **Add an agent session provider:** implement `SessionProvider` in `src/sessions/`, add its config block in `config/schema.ts`, and register it in `daemon/compose.ts`.
 
 ## Tests
 

@@ -74,6 +74,23 @@ integrations:
     sockets: ${XDG_RUNTIME_DIR}/kitty-*
     output_lines: 10        # last lines of output under the focused terminal
     other_output_lines: 3   # … and under the other terminals
+  sessions:
+    # Open agent sessions and conversations (listed under their windows, switchable by voice).
+    enabled: true
+    fuzzy_threshold: 0.4    # session title matching: 0 exact … 1 anything
+    per_provider: 12        # max sessions shown per provider in the view
+    # embedding:            # defaults to browser.embedding when omitted
+    #   model: embeddinggemma
+    #   min_similarity: 0.2
+    #   min_margin: 0.05
+    claude_code:
+      # Live CLI sessions from ~/.claude/sessions/<pid>.json (paired to kitty windows).
+      enabled: true
+      dir: ~/.claude/sessions
+    claude_desktop:
+      # Live Claude Desktop sessions (listed under com.anthropic.Claude).
+      enabled: true
+      dir: ~/.claude/sessions
 
 # Chat windows with their own voice input. While one is focused, voxwm doesn't act on what you
 # say: it starts the app's dictation when you start talking and stops it when you stop, and the
