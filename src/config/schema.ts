@@ -314,7 +314,7 @@ export const ConfigSchema = z.object({
     .object({
       command_word: z.string().min(1).default("computer"),
       /** Pause that ends speech in a chat window (the app transcribes, so pauses can be longer). */
-      pause_ms: Millis.default(1_200),
+      pause_ms: Millis.default(2_500),
       /** Longest speech handed to an app in one go. */
       max_ms: Millis.default(120_000),
       targets: z.array(VoiceTargetSetting).default([

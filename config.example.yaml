@@ -163,7 +163,7 @@ integrations:
 # app transcribes. Start with the command word for a command there: "computer, go to workspace 2".
 dictation:
   command_word: computer
-  pause_ms: 1200            # silence that ends speech in a chat window
+  pause_ms: 2500            # silence that ends speech in a chat window
   max_ms: 120000
   targets:
     # Claude Code in tap mode with a combo, which starts recording on the first press:
