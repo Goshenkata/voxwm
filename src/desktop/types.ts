@@ -16,6 +16,8 @@ export interface WindowInfo {
   /** Layout of the container holding it: "splith", "splitv", "tabbed" or "stacked". */
   readonly container?: string;
   readonly floating?: boolean;
+  /** The app's process, where the window manager reports it (Sway does, i3 doesn't). */
+  readonly pid?: number;
 }
 
 export interface WorkspaceInfo {

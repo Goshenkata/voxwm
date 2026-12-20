@@ -180,3 +180,23 @@ describe("apps by role", () => {
       { action: "window", op: "close", window: "kitty" },
     ]));
 });
+
+describe("programs inside a terminal", () => {
+  it("leaves 'quit <program>' to the planner instead of closing the terminal", async () => {
+    expect(await steps("quit btop")).toBeUndefined();
+    expect(await steps("close btop")).toBeUndefined();
+  });
+
+  it("still closes the terminal when it is named", async () => {
+    expect(await steps("kill kitty")).toEqual([{ action: "window", op: "close", window: "kitty" }]);
+    expect(await steps("close the terminal")).toEqual([
+      { action: "window", op: "close", window: "kitty" },
+    ]);
+  });
+
+  it("still finds the terminal by title for other window operations", async () => {
+    expect(await steps("fullscreen btop")).toEqual([
+      { action: "window", op: "fullscreen", window: "kitty" },
+    ]);
+  });
+});

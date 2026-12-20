@@ -89,6 +89,34 @@ export const ConfigSchema = z.object({
     .strict()
     .prefault({ enabled: false }),
 
+  /** What the planner is told about each kind of window (`voxwm view` shows it). */
+  integrations: z
+    .object({
+      browser: z
+        .object({
+          tabs_per_window: z.number().int().min(0).default(12),
+          /** Buttons and links of the focused page. */
+          page_items: z.number().int().min(0).default(40),
+        })
+        .strict()
+        .prefault({}),
+      /** kitty through its remote control: kitty.conf needs allow_remote_control and listen_on. */
+      kitty: z
+        .object({
+          enabled: z.boolean().default(true),
+          /** Glob of kitty's remote-control sockets; environment variables expand. */
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: expanded later, like a shell would
+          sockets: z.string().default("${XDG_RUNTIME_DIR}/kitty-*"),
+          /** Last lines of output under the focused terminal, and under the others. */
+          output_lines: z.number().int().min(0).default(10),
+          other_output_lines: z.number().int().min(0).default(3),
+        })
+        .strict()
+        .prefault({}),
+    })
+    .strict()
+    .prefault({}),
+
   safety: z
     .object({
       /** "risky": ask before a planned Enter, destructive shortcut or click. */

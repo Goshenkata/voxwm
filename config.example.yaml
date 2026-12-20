@@ -61,6 +61,20 @@ browser:
   # Any program on this computer can control a browser with this port open.
   cdp_url: http://127.0.0.1:9222
 
+# What the planner is told about each kind of window. `voxwm view` prints it.
+integrations:
+  browser:
+    tabs_per_window: 12
+    page_items: 40          # buttons and links of the focused page
+  kitty:
+    # kitty.conf needs:  allow_remote_control socket-only
+    #                    listen_on unix:${XDG_RUNTIME_DIR}/kitty
+    # Then any program running as you can control kitty through that socket.
+    enabled: true
+    sockets: ${XDG_RUNTIME_DIR}/kitty-*
+    output_lines: 10        # last lines of output under the focused terminal
+    other_output_lines: 3   # … and under the other terminals
+
 safety:
   confirm: risky          # risky | never
   confirm_timeout_ms: 10000

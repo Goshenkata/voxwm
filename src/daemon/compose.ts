@@ -21,6 +21,7 @@ import { createDesktop } from "../desktop/backends.ts";
 import { dryRunDesktop } from "../desktop/dry-run.ts";
 import type { Desktop } from "../desktop/types.ts";
 import { BrowserIntegration } from "../integrations/browser.ts";
+import { KittenRemote, KittyIntegration } from "../integrations/kitty.ts";
 import { DesktopView } from "../integrations/view.ts";
 import { OllamaPlanner } from "../intent/planner.ts";
 import { IntentRouter } from "../intent/router.ts";
@@ -61,7 +62,21 @@ export async function createCommandParts(
   });
   const appTargets = { ...roles, ...config.apps };
   const apps: AppCatalog = await DesktopAppCatalog.load(appTargets);
-  const view = new DesktopView([new BrowserIntegration(browser)]);
+  const { browser: tabsView, kitty } = config.integrations;
+  const view = new DesktopView([
+    new BrowserIntegration(browser, {
+      tabsPerWindow: tabsView.tabs_per_window,
+      pageItems: tabsView.page_items,
+    }),
+    ...(kitty.enabled
+      ? [
+          new KittyIntegration(new KittenRemote(kitty.sockets), {
+            outputLines: kitty.output_lines,
+            otherOutputLines: kitty.other_output_lines,
+          }),
+        ]
+      : []),
+  ]);
   const system = describeSystem(
     await gatherSystemFacts({ windowManager: desktop.wm.name, apps: appTargets }),
   );

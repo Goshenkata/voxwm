@@ -6,6 +6,7 @@
 import { formatCombo, parseComboSequence } from "../actions/keys.ts";
 import type { Plan, Step, WindowOp } from "../actions/schema.ts";
 import type { Direction } from "../core/types.ts";
+import type { WindowInfo } from "../desktop/types.ts";
 import { normalizeText, parseNumber } from "./normalize.ts";
 import { SHORTCUTS } from "./shortcuts.ts";
 import type { ControlCommand, Intent, ResolveContext, Resolver, Utterance } from "./types.ts";
@@ -55,13 +56,27 @@ const FOCUSED =
 async function windowTarget(
   words: string | undefined,
   ctx: ResolveContext,
+  { programsInside = true }: { programsInside?: boolean } = {},
 ): Promise<{ window?: string } | undefined> {
   if (words === undefined || FOCUSED.test(words)) return {};
   const match = findAppWindow(words, (await ctx.snapshot()).windows, ctx.apps, {
     preferFocused: true,
   });
   if (!match) return undefined;
+  // A terminal's title is the program running in it: "quit vim" means vim, not the terminal.
+  if (!programsInside && isTerminal(match, ctx) && !names(words, match, ctx)) return undefined;
   return match.focused ? {} : { window: match.app || match.title };
+}
+
+function isTerminal(window: WindowInfo, ctx: ResolveContext): boolean {
+  return ctx.apps.windowNames("terminal").includes(window.app.toLowerCase());
+}
+
+/** Whether the words name the window's app itself ("kitty", "the terminal"), not its title. */
+function names(words: string, window: WindowInfo, ctx: ResolveContext): boolean {
+  const app = window.app.toLowerCase();
+  const said = words.replace(/^(?:the|my|a)\s+/, "").replace(/\s+(?:window|app)$/, "");
+  return said === app || ctx.apps.windowNames(said).includes(app);
 }
 
 /** Whether some open tab matches a description (fuzzy, then embeddings). */
@@ -300,7 +315,7 @@ export const BUILTIN_RULES: readonly Rule[] = [
       id: `window:${op}:target`,
       pattern,
       build: async (m, u, ctx) => {
-        const target = await windowTarget(m[1], ctx);
+        const target = await windowTarget(m[1], ctx, { programsInside: op !== "close" });
         return target && plan(u, { action: "window", op, ...target });
       },
     }),

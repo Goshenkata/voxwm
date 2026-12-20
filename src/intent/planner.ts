@@ -54,6 +54,7 @@ const EXAMPLES = `Examples:
 "open a terminal on the right and run htop" -> {"steps":[{"action":"launch","app":"terminal","place":"right"},{"action":"type","text":"htop","submit":true}]}
 "open firefox with a terminal on the right and open vim in it" -> {"steps":[{"action":"launch","app":"browser"},{"action":"launch","app":"terminal","place":"right"},{"action":"type","text":"nvim","submit":true}]}
 "close the terminal" -> {"steps":[{"action":"window","op":"close","window":"terminal"}]}
+"quit vim without saving", with a terminal running nvim -> {"steps":[{"action":"key","combos":["Escape"]},{"action":"type","text":":q!","submit":true}]}
 "put firefox and the terminal side by side on workspace 3" -> {"steps":[{"action":"move_to_workspace","workspace":3,"window":"firefox"},{"action":"move_to_workspace","workspace":3,"window":"terminal","follow":true}]}
 "play some jazz on youtube" -> {"steps":[{"action":"open_url","url":"https://www.youtube.com/results?search_query=jazz","new_tab":false}],"done":false,"next":"click the first jazz video"}
   then, asked to "click the first jazz video" with the results page listed: {"steps":[{"action":"click","target":"<the first video title listed>"}],"done":true}
@@ -78,6 +79,7 @@ Rules:
 - "workspace N" always means focus_workspace N, even when that workspace is empty or not listed; workspace_step is only for "next", "previous" and "last".
 - Steps run in order; each acts on the window focused after the step before. launch focuses the new window, so typing right after it goes there.
 - To run a shell command, open or focus the terminal, then type the command with "submit": true. Use this system's own commands (see System). Terminal programs (vim, nvim, htop, the text editor) are run this way too, never launched as apps.
+- A program running in a terminal (its "running:" line) is controlled with keys and typing, not window actions: vim/nvim: key Escape, then type ":wq" (save and quit), ":q" or ":q!" (quit without saving) with "submit": true; stop a running command with ctrl+c; leave htop, less or man with q. To rerun or fix a command, type the new command line in full, taken from the "$" line.
 - Windows are closed, moved and focused with window, move_window and focus_window (window: an app name, "terminal" or "browser"); close_tab and switch_tab are only for browser tabs.
 - To play or find something on YouTube, open https://www.youtube.com/results?search_query=<words> and continue ("done": false) to click a result.
 - launch with "place" puts the new window right/left/below/above the focused window; focus_window another window first to place it next to that one.

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { BrowserIntegration, pairWindows } from "../src/integrations/browser.ts";
+import {
+  KittyIntegration,
+  type KittyOsWindow,
+  type KittyRemote,
+  type KittyWindow,
+  pairKitty,
+} from "../src/integrations/kitty.ts";
 import type { WindowIntegration } from "../src/integrations/types.ts";
 import { DesktopView } from "../src/integrations/view.ts";
 import { fakeBrowser, tab, WORKSPACES, windowInfo } from "./helpers.ts";
@@ -107,5 +114,131 @@ describe("desktop view", () => {
     };
     const text = await new DesktopView([broken]).describe(snapshot, signal());
     expect(text).toContain('firefox "GitHub" (full, focused)');
+  });
+});
+
+describe("kitty integration", () => {
+  const os = (
+    id: number,
+    pane: Partial<KittyWindow> & { id: number; title: string },
+    focused = false,
+  ): KittyOsWindow => ({
+    id,
+    is_focused: focused,
+    tabs: [{ id, title: pane.title, is_active: true, windows: [{ is_active: true, ...pane }] }],
+  });
+  const remote = (
+    instances: Record<string, { pid: number; list: KittyOsWindow[] }>,
+    texts: Record<string, string> = {},
+  ): KittyRemote => ({
+    sockets: async () => Object.keys(instances),
+    pid: async (socket) => instances[socket]?.pid,
+    list: async (socket) => {
+      const instance = instances[socket];
+      if (!instance) throw new Error("connection refused");
+      return instance.list;
+    },
+    text: async (_socket, window, extent) => texts[`${window} ${extent}`] ?? "",
+  });
+
+  it("shows the last command and the end of its output", async () => {
+    const output = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n");
+    const kitty = remote(
+      {
+        "/run/kitty-100": {
+          pid: 100,
+          list: [
+            os(1, {
+              id: 7,
+              title: "~/src",
+              cwd: "/home/u/src",
+              at_prompt: true,
+              last_reported_cmdline: "make test",
+              last_cmd_exit_status: 2,
+            }),
+          ],
+        },
+      },
+      { "7 last_cmd_output": `${output}\n\n` },
+    );
+    const lines = await new KittyIntegration(kitty, { outputLines: 3 }).describe({
+      windows: [windowInfo({ id: 5, app: "kitty", title: "~/src", pid: 100, focused: true })],
+      focused: undefined,
+      signal: signal(),
+    });
+    expect(lines.get(5)).toEqual([
+      "at the prompt in /home/u/src",
+      "$ make test [exit 2]",
+      "> line 28",
+      "> line 29",
+      "> line 30",
+    ]);
+  });
+
+  it("shows a running command, and no screen text for full-screen programs", async () => {
+    const kitty = remote(
+      {
+        "/run/kitty-100": {
+          pid: 100,
+          list: [
+            os(1, {
+              id: 1,
+              title: "sudo pacman -Syu",
+              at_prompt: false,
+              last_reported_cmdline: "sudo pacman -Syu",
+            }),
+            os(2, {
+              id: 2,
+              title: "nvim notes.md",
+              at_prompt: false,
+              in_alternate_screen: true,
+              last_reported_cmdline: "nvim notes.md",
+            }),
+          ],
+        },
+      },
+      { "1 screen": "checking dependencies...\n:: Proceed with installation? [Y/n]" },
+    );
+    const lines = await new KittyIntegration(kitty, { otherOutputLines: 2 }).describe({
+      windows: [
+        windowInfo({ id: 5, app: "kitty", title: "sudo pacman -Syu", pid: 100 }),
+        windowInfo({ id: 6, app: "kitty", title: "nvim notes.md", pid: 100 }),
+      ],
+      focused: undefined,
+      signal: signal(),
+    });
+    expect(lines.get(5)).toEqual([
+      "running: sudo pacman -Syu",
+      "> checking dependencies...",
+      "> :: Proceed with installation? [Y/n]",
+    ]);
+    expect(lines.get(6)).toEqual(["running: nvim notes.md", "(full-screen program)"]);
+  });
+
+  it("pairs windows by process, then title, and skips stale sockets", () => {
+    const a = os(1, { id: 1, title: "htop" });
+    const b = os(2, { id: 2, title: "~" });
+    const pairs = pairKitty(
+      [
+        windowInfo({ id: 10, app: "kitty", title: "~", pid: 200 }),
+        windowInfo({ id: 11, app: "kitty", title: "htop", pid: 200 }),
+        windowInfo({ id: 12, app: "kitty", title: "~", pid: 999 }),
+      ],
+      [{ socket: "s", pid: 200, osWindows: [a, b] }],
+    );
+    expect(pairs.get(10)?.os).toBe(b);
+    expect(pairs.get(11)?.os).toBe(a);
+    expect(pairs.has(12)).toBe(false);
+  });
+
+  it("adds nothing without remote-control sockets", async () => {
+    const lines = await new KittyIntegration(
+      remote({ "/run/kitty-dead": undefined as never }),
+    ).describe({
+      windows: [windowInfo({ id: 5, app: "kitty", title: "~" })],
+      focused: undefined,
+      signal: signal(),
+    });
+    expect(lines.size).toBe(0);
   });
 });

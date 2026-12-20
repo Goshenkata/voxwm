@@ -39,6 +39,7 @@ interface TreeNode {
   focused?: boolean;
   rect: Rect;
   app_id?: string | null;
+  pid?: number | null;
   window?: number | null;
   window_properties?: { class?: string; instance?: string } | null;
   nodes?: TreeNode[];
@@ -54,6 +55,7 @@ const TreeSchema: z.ZodType<TreeNode> = z.lazy(() =>
     focused: z.boolean().optional(),
     rect: RectSchema,
     app_id: z.string().nullish(),
+    pid: z.number().nullish(),
     window: z.number().nullish(),
     window_properties: z
       .object({ class: z.string().optional(), instance: z.string().optional() })
@@ -85,6 +87,7 @@ export function windowsFromTree(root: TreeNode): WindowInfo[] {
         rect: node.rect,
         ...(container ? { container } : {}),
         ...(floating ? { floating } : {}),
+        ...(typeof node.pid === "number" && node.pid > 0 ? { pid: node.pid } : {}),
       });
     }
     const layout = node.layout && node.layout !== "output" ? node.layout : container;

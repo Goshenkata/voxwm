@@ -85,6 +85,15 @@ Workspace 9 (current):
 ```
 
 - **Browser:** each window's tabs (12 at most), and the focused page's buttons and links (40).
+- **kitty:** the working directory, the running command, or at the prompt the last command, its
+  exit code and the last 10 lines of its output (3 for terminals not in front). Full-screen
+  programs (vim, htop) show only their name. So "that folder doesn't exist, list /etc instead" or
+  "run that again with sudo" work, and "quit vim" presses Escape and types `:q` instead of
+  closing the terminal. Needs kitty's remote control, see [kitty setup](#kitty-setup).
+
+Limits are in the settings' `integrations` section. Terminal output goes to the local Ollama
+model only, but it is in the prompt, so anything printed in a terminal (a token, a password
+echoed by mistake) is too.
 
 `launch` waits for the new window (up to 5 s) and can place it ("open a terminal on the right").
 When later steps depend on a page that hasn't loaded (search results), the planner says what's
@@ -176,6 +185,20 @@ it off; tabs keep working through the extension.
 
 The embedding model is set in `browser.embedding` (`ollama pull embeddinggemma`); leave that
 section out to match tab names as text only.
+
+### kitty setup
+
+Add to `~/.config/kitty/kitty.conf`, then restart kitty:
+
+```
+allow_remote_control socket-only
+listen_on unix:${XDG_RUNTIME_DIR}/kitty
+```
+
+kitty then listens on `$XDG_RUNTIME_DIR/kitty-<pid>`, which only your user can open. Any program
+running as you can read and type into your terminals through it (much as ydotool already allows
+typing anywhere). `socket-only` refuses the same requests from programs inside the terminal, such
+as a remote shell or a file printed with `cat`.
 
 ## Planner models
 
