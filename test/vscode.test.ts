@@ -141,6 +141,18 @@ describe("pairing windows with VS Code instances", () => {
     expect(pairs.size).toBe(0);
   });
 
+  it("pairs a chat panel window by the active tab's name", () => {
+    const chat = instance({
+      activeTab: { label: "Claude Code", path: "", kind: "webview", active: true, dirty: false },
+      active: undefined,
+    });
+    const pairs = pairVsCode(
+      [code({ title: "Claude Code - proj - Visual Studio Code" })],
+      [chat, instance({}, "/s/2")],
+    );
+    expect(pairs.get(5)).toBe(chat);
+  });
+
   it("pairs a window without a folder", () => {
     const welcome = instance({ folders: [], workspaceName: "", editors: [], active: undefined });
     const pairs = pairVsCode(
@@ -309,6 +321,29 @@ describe("rules", () => {
     expect(await plan("go to the function runRounds")).toEqual([
       { action: "go_to_symbol", symbol: "runRounds" },
     ]);
+  });
+
+  it("lets an app or a workspace win over a similarly named file", async () => {
+    const win = windowInfo({
+      id: 5,
+      app: "com.microsoft.VSCode",
+      title: "rounds.ts - proj - Visual Studio Code",
+      focused: true,
+    });
+    const { bridge } = fakeBridge([instance()]);
+    const files = {
+      ...bridge,
+      files: async () => [`${ROOT}/src/firefox.ts`, `${ROOT}/src/workspace.ts`],
+    };
+    const context = { ...resolveContext([win]), editors: new VsCodeEditors(files) };
+    const run = async (raw: string) => {
+      const intent = await resolver.resolve(toUtterance(raw), context);
+      return intent?.kind === "plan" ? intent.plan.steps[0]?.action : undefined;
+    };
+    expect(await run("open firefox")).toBe("launch");
+    expect(await run("open firefox.ts")).toBe("open_file");
+    expect(await run("open file firefox")).toBe("open_file");
+    expect(await run("go to workspace 2")).toBe("focus_workspace");
   });
 
   it("leaves everything else alone", async () => {

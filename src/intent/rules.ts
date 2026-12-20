@@ -418,6 +418,13 @@ const EDITOR_RULES: readonly Rule[] = [
       const file = cleanFileQuery(words.file);
       const { line } = words;
       if (!file) return undefined;
+      // "open firefox" is the app unless it is written like a file or says "file".
+      if (
+        !/\./.test(file) &&
+        !/^(?:open|show|go to|switch to|jump to|bring up|edit) (?:the |my )?file /.test(u.text) &&
+        ctx.apps.find(file)
+      )
+        return undefined;
       const known = await ctx.editors.hasFile(file, { windows, focused, signal: ctx.signal });
       return known
         ? plan(u, { action: "open_file", file, ...(line !== undefined ? { line } : {}) })

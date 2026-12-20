@@ -166,8 +166,9 @@ function titleScore(window: WindowInfo, instance: VsCodeInstance): number {
   const title = stripDirty(window.title);
   const { state } = instance;
   let score = 0;
-  const file = state.active ? basename(state.active.path) : undefined;
-  if (file) score += title.startsWith(`${file} - `) || title.startsWith(`${file} ●`) ? 2 : -2;
+  // The title starts with the active tab's name (a file, or a panel such as the chat).
+  const file = state.activeTab?.label || (state.active ? basename(state.active.path) : undefined);
+  if (file) score += title.startsWith(`${file} - `) ? 2 : -1;
   const root = state.workspaceName || (state.folders[0] ? basename(state.folders[0]) : "");
   if (root) score += title.includes(` - ${root} - `) || title.endsWith(` - ${root}`) ? 2 : -2;
   else if (!file && /^welcome\b/i.test(title)) score += 1;
