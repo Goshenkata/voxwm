@@ -139,6 +139,8 @@ describe("kitty integration", () => {
       return instance.list;
     },
     text: async (_socket, window, extent) => texts[`${window} ${extent}`] ?? "",
+    focusWindow: async () => {},
+    focusTab: async () => {},
   });
 
   it("shows the last command and the end of its output", async () => {

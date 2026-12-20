@@ -5,10 +5,11 @@
  */
 import { execFile } from "node:child_process";
 import { glob, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { promisify } from "node:util";
 import { z } from "zod";
-import type { WindowInfo } from "../desktop/types.ts";
+import { contractHome } from "../config/paths.ts";
+import type { Desktop, WindowInfo } from "../desktop/types.ts";
+import { wmCommands } from "../desktop/wm-commands.ts";
 import type { RunningProgram, TerminalInspector } from "./dictation.ts";
 import { clip, type ViewRequest, type WindowIntegration } from "./types.ts";
 
@@ -43,6 +44,7 @@ const KittyOsWindow = z.object({
 const KittyList = z.array(KittyOsWindow);
 
 export type KittyWindow = z.infer<typeof KittyWindow>;
+export type KittyTab = z.infer<typeof KittyTab>;
 export type KittyOsWindow = z.infer<typeof KittyOsWindow>;
 
 /** What voxwm asks of a running kitty. */
@@ -59,6 +61,10 @@ export interface KittyRemote {
     extent: "last_cmd_output" | "screen",
     signal: AbortSignal,
   ): Promise<string>;
+  /** Focuses a kitty pane/window by its kitty window id. */
+  focusWindow(socket: string, window: number, signal: AbortSignal): Promise<void>;
+  /** Focuses a kitty tab by its kitty tab id. */
+  focusTab(socket: string, tab: number, signal: AbortSignal): Promise<void>;
 }
 
 /** Talks to kitty with `kitten @ --to unix:<socket> …`. */
@@ -102,6 +108,14 @@ export class KittenRemote implements KittyRemote {
     );
   }
 
+  async focusWindow(socket: string, window: number, signal: AbortSignal): Promise<void> {
+    await this.#kittenAt(socket, ["focus-window", "--match", `id:${window}`], signal);
+  }
+
+  async focusTab(socket: string, tab: number, signal: AbortSignal): Promise<void> {
+    await this.#kittenAt(socket, ["focus-tab", "--match", `id:${tab}`], signal);
+  }
+
   async #kittenAt(socket: string, args: string[], signal: AbortSignal): Promise<string> {
     const { stdout } = await run(this.#kitten, ["@", "--to", `unix:${socket}`, ...args], {
       signal,
@@ -121,10 +135,38 @@ export interface KittyViewLimits {
 
 const DEFAULT_LIMITS: KittyViewLimits = { outputLines: 10, otherOutputLines: 3, lineLength: 120 };
 
-interface Instance {
+export interface KittyInstance {
   readonly socket: string;
   readonly pid: number | undefined;
   readonly osWindows: readonly KittyOsWindow[];
+}
+
+/** Every kitty instance that answers on a remote-control socket (stale sockets are skipped). */
+export async function kittyInstances(
+  remote: KittyRemote,
+  signal: AbortSignal,
+): Promise<KittyInstance[]> {
+  const sockets = await remote.sockets(signal);
+  const instances = await Promise.all(
+    sockets.map(async (socket): Promise<KittyInstance | undefined> => {
+      const osWindows = await remote.list(socket, signal).catch(() => undefined);
+      if (!osWindows) return undefined; // a stale socket from a closed kitty
+      return { socket, osWindows, pid: await remote.pid(socket, osWindows) };
+    }),
+  );
+  return instances.filter((i) => i !== undefined);
+}
+
+/** Reads kitty state for real; logs focus commands instead of switching tabs or panes. */
+export function dryRunKittyRemote(real: KittyRemote, log: (line: string) => void): KittyRemote {
+  return {
+    sockets: (signal) => real.sockets(signal),
+    pid: (socket, list) => real.pid(socket, list),
+    list: (socket, signal) => real.list(socket, signal),
+    text: (socket, window, extent, signal) => real.text(socket, window, extent, signal),
+    focusWindow: async (socket, window) => log(`kitty: focus-window id:${window} (${socket})`),
+    focusTab: async (socket, tab) => log(`kitty: focus-tab id:${tab} (${socket})`),
+  };
 }
 
 /** The active kitty window (split pane) of an OS window's active tab. */
@@ -139,7 +181,7 @@ function activeWindow(os: KittyOsWindow): KittyWindow | undefined {
  */
 export function pairKitty(
   windows: readonly WindowInfo[],
-  instances: readonly Instance[],
+  instances: readonly KittyInstance[],
 ): Map<number, { socket: string; os: KittyOsWindow }> {
   const pairs = new Map<number, { socket: string; os: KittyOsWindow }>();
   const taken = new Set<KittyOsWindow>();
@@ -163,9 +205,6 @@ export function pairKitty(
   return pairs;
 }
 
-const home = homedir();
-const tilde = (path: string) => (path.startsWith(home) ? `~${path.slice(home.length)}` : path);
-
 /** The last `count` non-empty lines, each shortened. */
 function tail(text: string, count: number, length: number): string[] {
   if (count <= 0) return [];
@@ -177,27 +216,159 @@ function tail(text: string, count: number, length: number): string[] {
     .map((line) => clip(line, length));
 }
 
+export interface KittyPaneLocation {
+  readonly pid: number;
+  readonly windowId: number;
+  readonly socket: string;
+  readonly os: KittyOsWindow;
+  readonly tab: KittyTab;
+  readonly pane: KittyWindow;
+}
+
+/**
+ * Shared helper for terminal-based integrations and session providers (Claude Code, Gemini CLI,
+ * agy…). Memoizes `kitten @ ls` briefly so one view call runs it once across all consumers.
+ */
+export interface KittyTerminalHelper {
+  instances(signal: AbortSignal): Promise<readonly KittyInstance[]>;
+  /** Finds every kitty window/tab/pane whose pane pid or foreground pid is in `pids`. */
+  locatePids(
+    pids: ReadonlySet<number>,
+    windows: readonly WindowInfo[],
+    signal: AbortSignal,
+  ): Promise<Map<number, KittyPaneLocation>>;
+  /** Focuses the kitty tab/pane for `location`, then focuses its window-manager window. */
+  focus(
+    location: KittyPaneLocation,
+    desktop: Desktop,
+    windows: readonly WindowInfo[],
+    signal: AbortSignal,
+  ): Promise<void>;
+}
+
+/** Pairs a set of process ids with their kitty OS window (WM window id), tab, and pane. */
+export function locatePidsInKitty(
+  pids: ReadonlySet<number>,
+  windows: readonly WindowInfo[],
+  instances: readonly KittyInstance[],
+): Map<number, KittyPaneLocation> {
+  const found = new Map<number, KittyPaneLocation>();
+  if (pids.size === 0 || instances.length === 0) return found;
+  const pairs = pairKitty(windows, instances);
+  for (const [windowId, { socket, os }] of pairs) {
+    for (const tab of os.tabs) {
+      for (const pane of tab.windows) {
+        const candidates = [
+          ...(pane.pid !== undefined ? [pane.pid] : []),
+          ...(pane.foreground_processes ?? [])
+            .map((p) => p.pid)
+            .filter((p): p is number => p !== undefined),
+        ];
+        for (const pid of candidates) {
+          if (pids.has(pid) && !found.has(pid))
+            found.set(pid, { pid, windowId, socket, os, tab, pane });
+        }
+      }
+    }
+  }
+  return found;
+}
+
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+const DEFAULT_CACHE_TTL_MS = 300;
+const FETCH_TIMEOUT_MS = 1_500;
+
+/** Memoized kitty instance discovery + PID-to-pane lookup + tab/pane/WM focus helper. */
+export class KittyHelper implements KittyTerminalHelper {
+  readonly #remote: KittyRemote;
+  readonly #ttlMs: number;
+  #cached: { readonly at: number; readonly instances: readonly KittyInstance[] } | undefined;
+  #pending: Promise<readonly KittyInstance[]> | undefined;
+
+  constructor(remote: KittyRemote, ttlMs = DEFAULT_CACHE_TTL_MS) {
+    this.#remote = remote;
+    this.#ttlMs = ttlMs;
+  }
+
+  async instances(signal: AbortSignal): Promise<readonly KittyInstance[]> {
+    signal.throwIfAborted();
+    if (this.#cached && performance.now() - this.#cached.at < this.#ttlMs)
+      return this.#cached.instances;
+    if (!this.#pending) {
+      const fetchPromise = kittyInstances(this.#remote, AbortSignal.timeout(FETCH_TIMEOUT_MS)).then(
+        (instances) => {
+          this.#cached = { at: performance.now(), instances };
+          this.#pending = undefined;
+          return instances;
+        },
+        (error) => {
+          this.#pending = undefined;
+          throw error;
+        },
+      );
+      this.#pending = fetchPromise;
+    }
+    return raceAbort(this.#pending, signal);
+  }
+
+  async locatePids(
+    pids: ReadonlySet<number>,
+    windows: readonly WindowInfo[],
+    signal: AbortSignal,
+  ): Promise<Map<number, KittyPaneLocation>> {
+    if (pids.size === 0) return new Map();
+    const instances = await this.instances(signal);
+    return locatePidsInKitty(pids, windows, instances);
+  }
+
+  async focus(
+    location: KittyPaneLocation,
+    desktop: Desktop,
+    windows: readonly WindowInfo[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    this.#cached = undefined;
+    if (!location.tab.is_active)
+      await this.#remote.focusTab(location.socket, location.tab.id, signal);
+    if (!location.pane.is_active || !location.tab.is_active)
+      await this.#remote.focusWindow(location.socket, location.pane.id, signal);
+    const wmWindow = windows.find((w) => w.id === location.windowId);
+    if (!wmWindow?.focused)
+      await desktop.wm.command(wmCommands.focusWindow(location.windowId), signal);
+  }
+}
+
 export class KittyIntegration implements WindowIntegration, TerminalInspector {
   readonly id = "kitty";
   readonly #remote: KittyRemote;
   readonly #limits: KittyViewLimits;
+  readonly #instances: (signal: AbortSignal) => Promise<readonly KittyInstance[]>;
 
-  constructor(remote: KittyRemote, limits: Partial<KittyViewLimits> = {}) {
+  constructor(
+    remote: KittyRemote,
+    limits: Partial<KittyViewLimits> = {},
+    helper?: Pick<KittyTerminalHelper, "instances">,
+  ) {
     this.#remote = remote;
     this.#limits = { ...DEFAULT_LIMITS, ...limits };
-  }
-
-  /** Every kitty instance that answers on a remote-control socket. */
-  async #instances(signal: AbortSignal): Promise<Instance[]> {
-    const sockets = await this.#remote.sockets(signal);
-    const instances = await Promise.all(
-      sockets.map(async (socket): Promise<Instance | undefined> => {
-        const osWindows = await this.#remote.list(socket, signal).catch(() => undefined);
-        if (!osWindows) return undefined; // a stale socket from a closed kitty
-        return { socket, osWindows, pid: await this.#remote.pid(socket, osWindows) };
-      }),
-    );
-    return instances.filter((i) => i !== undefined);
+    this.#instances = helper ? (s) => helper.instances(s) : (s) => kittyInstances(remote, s);
   }
 
   async program(window: WindowInfo, signal: AbortSignal): Promise<RunningProgram | undefined> {
@@ -237,7 +408,7 @@ export class KittyIntegration implements WindowIntegration, TerminalInspector {
         lines.push(`tab ${i + 1}: ${clip(tab.title, 60)}${tab.is_active ? " [current]" : ""}`);
     const pane = activeWindow(os);
     if (!pane) return lines;
-    const where = pane.cwd ? tilde(pane.cwd) : undefined;
+    const where = pane.cwd ? contractHome(pane.cwd) : undefined;
     const count = focused ? outputLines : otherOutputLines;
     // What was typed (shell integration reports it), else the program in front.
     const program =

@@ -1,4 +1,5 @@
 /** What voxwm knows about browsers: their tabs, through the voxwm extension. */
+import type { ItemMatcher } from "../util/match.ts";
 
 export const BROWSER_NAMES = ["chromium", "firefox"] as const;
 export type BrowserName = (typeof BROWSER_NAMES)[number];
@@ -30,13 +31,7 @@ export interface TabSource {
 }
 
 /** Picks the tab a spoken description means, or undefined. */
-export interface TabMatcher {
-  find(
-    query: string,
-    tabs: readonly BrowserTab[],
-    signal: AbortSignal,
-  ): Promise<BrowserTab | undefined>;
-}
+export type TabMatcher = ItemMatcher<BrowserTab>;
 
 /** Raw requests to the extension in a browser, for operations beyond tabs. */
 export interface ExtensionChannel {
