@@ -2,7 +2,7 @@
 // Each window listens on $XDG_RUNTIME_DIR/voxwm-vscode-<pid>.sock (owner-only). A request is one
 // line of JSON {"method", "params"}; the reply is one line {"ok": true, "result"} or
 // {"ok": false, "error"}. It reads editors and file names only, never file contents.
-"use strict";
+
 const vscode = require("vscode");
 const net = require("node:net");
 const fs = require("node:fs");
@@ -15,8 +15,17 @@ const MAX_LINE = 64 * 1024;
 
 function tabInfo(tab, group) {
   const input = tab.input;
-  const base = { label: tab.label, active: tab.isActive, dirty: tab.isDirty, column: group.viewColumn };
-  if (input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputNotebook) {
+  const base = {
+    label: tab.label,
+    active: tab.isActive,
+    dirty: tab.isDirty,
+    column: group.viewColumn,
+  };
+  if (
+    input instanceof vscode.TabInputText ||
+    input instanceof vscode.TabInputCustom ||
+    input instanceof vscode.TabInputNotebook
+  ) {
     return { ...base, kind: "file", path: input.uri.scheme === "file" ? input.uri.fsPath : "" };
   }
   if (input instanceof vscode.TabInputWebview) {
@@ -45,13 +54,18 @@ function state() {
 }
 
 async function files({ limit = 5000 } = {}) {
-  const found = await vscode.workspace.findFiles("**/*", EXCLUDE, Math.min(Number(limit) || 5000, 20000));
+  const found = await vscode.workspace.findFiles(
+    "**/*",
+    EXCLUDE,
+    Math.min(Number(limit) || 5000, 20000),
+  );
   return found.filter((u) => u.scheme === "file").map((u) => u.fsPath);
 }
 
 async function symbols({ query }) {
   if (typeof query !== "string" || !query) return [];
-  const found = (await vscode.commands.executeCommand("vscode.executeWorkspaceSymbolProvider", query)) ?? [];
+  const found =
+    (await vscode.commands.executeCommand("vscode.executeWorkspaceSymbolProvider", query)) ?? [];
   return found.slice(0, 50).map((s) => ({
     name: s.name,
     container: s.containerName ?? "",
@@ -65,7 +79,10 @@ async function open({ path: file, line, column, viewColumn }) {
   let editor;
   if (typeof file === "string" && file) {
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
-    editor = await vscode.window.showTextDocument(doc, viewColumn ? { viewColumn, preserveFocus: false } : { preserveFocus: false });
+    editor = await vscode.window.showTextDocument(
+      doc,
+      viewColumn ? { viewColumn, preserveFocus: false } : { preserveFocus: false },
+    );
   } else {
     editor = vscode.window.activeTextEditor;
     if (!editor) throw new Error("no editor is open");
@@ -75,7 +92,10 @@ async function open({ path: file, line, column, viewColumn }) {
     const c = Number.isInteger(column) && column > 0 ? column - 1 : 0;
     const pos = new vscode.Position(l, c);
     editor.selection = new vscode.Selection(pos, pos);
-    editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    editor.revealRange(
+      new vscode.Range(pos, pos),
+      vscode.TextEditorRevealType.InCenterIfOutsideViewport,
+    );
   }
   return { path: editor.document.uri.fsPath, line: editor.selection.active.line + 1 };
 }
@@ -103,7 +123,9 @@ function activate(context) {
   const dir = process.env.VOXWM_VSCODE_DIR || process.env.XDG_RUNTIME_DIR;
   if (!dir) return;
   const socketPath = path.join(dir, `voxwm-vscode-${process.pid}.sock`);
-  try { fs.unlinkSync(socketPath); } catch {}
+  try {
+    fs.unlinkSync(socketPath);
+  } catch {}
   const server = net.createServer((socket) => {
     let buffer = "";
     socket.setEncoding("utf8");
@@ -119,11 +141,17 @@ function activate(context) {
     });
   });
   server.on("error", () => {});
-  server.listen(socketPath, () => { try { fs.chmodSync(socketPath, 0o600); } catch {} });
+  server.listen(socketPath, () => {
+    try {
+      fs.chmodSync(socketPath, 0o600);
+    } catch {}
+  });
   context.subscriptions.push({
     dispose() {
       server.close();
-      try { fs.unlinkSync(socketPath); } catch {}
+      try {
+        fs.unlinkSync(socketPath);
+      } catch {}
     },
   });
 }
