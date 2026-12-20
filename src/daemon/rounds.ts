@@ -142,11 +142,13 @@ export function needsCheck(steps: readonly Step[], midway: boolean): boolean {
   );
 }
 
-/** The last rounds as lines for the planner: "saw: …; did: …; failed: …". */
+/**
+ * The last rounds as lines for the planner: "did: …; failed: …". Its own earlier checks are left
+ * out: the small model copied them ("still on the results page") instead of reading the page now.
+ */
 export function historyLines(rounds: readonly RoundRecord[], keep: number): string[] {
   return rounds.slice(-keep).map((r) => {
     const line = [
-      ...(r.check ? [`saw: ${r.check}`] : []),
       r.steps.length ? `did: ${r.steps.join(", ")}` : "did nothing",
       ...(r.error ? [`failed: ${r.error}`] : []),
     ].join("; ");

@@ -408,6 +408,29 @@ describe("Claude providers and generic SessionsIntegration view lines", () => {
     expect(capped.get(60)).toHaveLength(1);
   });
 
+  it("lists sessions that read the same only once", async () => {
+    const provider = { id: "claude", kind: "claude session" };
+    const same = (id: string) => ({
+      provider,
+      session: agentSession({
+        provider: "claude",
+        id,
+        title: "Untitled",
+        cwd: "/tmp/x",
+        windowId: 60,
+      }),
+    });
+    const services = {
+      list: async () => [same("a"), same("b"), same("c")],
+    } as unknown as ConstructorParameters<typeof SessionsIntegration>[0];
+    const lines = await new SessionsIntegration(services).describe({
+      windows: [desktopWindow],
+      focused: desktopWindow,
+      signal: signal(),
+    });
+    expect(lines.get(60)).toEqual(['claude session: "Untitled" [idle] in /tmp/x']);
+  });
+
   it("formats generic provider kinds cleanly", () => {
     expect(
       formatSessionLine(

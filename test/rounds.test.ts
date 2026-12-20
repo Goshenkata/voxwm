@@ -367,16 +367,13 @@ describe("the round loop", () => {
     expect(result.rounds).toHaveLength(1);
   });
 
-  it("shows the planner only the last rounds, as short lines", () => {
+  it("shows the planner only the last rounds, as short lines without its old checks", () => {
     const rounds = [
       { round: 1, steps: ["open a"] },
       { round: 2, steps: ["click b"], check: "results", error: "not found" },
       { round: 3, steps: [], check: "nothing yet" },
     ];
-    expect(historyLines(rounds, 2)).toEqual([
-      "saw: results; did: click b; failed: not found",
-      "saw: nothing yet; did nothing",
-    ]);
+    expect(historyLines(rounds, 2)).toEqual(["did: click b; failed: not found", "did nothing"]);
     expect(historyLines([{ round: 1, steps: ["x".repeat(500)] }], 1)[0]).toHaveLength(400);
   });
 });

@@ -94,10 +94,14 @@ const CASES: [string, Check][] = [
   ],
   [
     "switch to the terminal", // the terminal is the only window on workspace 2
+    // One step is best; focusing its workspace and then the window also gets there.
     (s) =>
-      s.length === 1 &&
-      ((s[0]?.action === "focus_window" && /kitty|terminal/i.test(s[0].query)) ||
-        (s[0]?.action === "focus_workspace" && String(s[0].workspace) === "2")),
+      s.length <= 2 &&
+      s.every(
+        (x) =>
+          (x.action === "focus_window" && /kitty|terminal/i.test(x.query)) ||
+          (x.action === "focus_workspace" && String(x.workspace) === "2"),
+      ),
   ],
   [
     "make this window float",
@@ -105,27 +109,44 @@ const CASES: [string, Check][] = [
   ],
   [
     "open a new terminal",
-    (s) => s.length === 1 && s[0]?.action === "launch" && /kitty|alacritty/i.test(s[0].app),
+    // "terminal" is the configured terminal's alias.
+    (s) =>
+      s.length === 1 && s[0]?.action === "launch" && /kitty|alacritty|terminal/i.test(s[0].app),
   ],
   [
     "open a new tab and go to github.com",
     (s) =>
-      keys(s).includes("ctrl+t") &&
-      typed(s)?.action === "type" &&
-      /github\.com/.test((typed(s) as { text: string }).text),
+      (s.length === 1 &&
+        s[0]?.action === "open_url" &&
+        s[0].new_tab === true &&
+        /github\.com/.test(s[0].url)) ||
+      (keys(s).includes("ctrl+t") &&
+        typed(s)?.action === "type" &&
+        /github\.com/.test((typed(s) as { text: string }).text)),
   ],
   [
     "open chromium and search for cats",
+    // web_search acts on the focused browser, which the launch just opened.
     (s) =>
       s[0]?.action === "launch" &&
       /chromium/i.test(s[0].app) &&
-      /cats/.test((typed(s) as { text?: string } | undefined)?.text ?? ""),
+      s.some(
+        (x) =>
+          (x.action === "web_search" && /cats/.test(x.query)) ||
+          (x.action === "type" && /cats/.test(x.text)),
+      ),
   ],
   [
     "move the code editor to workspace 2",
     (s) =>
-      s.some((x) => x.action === "focus_window" && /code/i.test(x.query)) &&
-      s.some((x) => x.action === "move_to_workspace" && String(x.workspace) === "2"),
+      s.some(
+        (x) =>
+          x.action === "move_to_workspace" &&
+          String(x.workspace) === "2" &&
+          /code/i.test(x.window ?? ""),
+      ) ||
+      (s.some((x) => x.action === "focus_window" && /code/i.test(x.query)) &&
+        s.some((x) => x.action === "move_to_workspace" && String(x.workspace) === "2")),
   ],
   [
     "click the sign in button",
