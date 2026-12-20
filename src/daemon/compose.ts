@@ -326,7 +326,7 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
     realKitty && options.dryRun
       ? dryRunKittyRemote(realKitty, (line) => log.info(`[dry run] ${line}`))
       : realKitty;
-  const { apps, router, locator, sessions, voice } = await createCommandParts(
+  const { apps, router, locator, sessions, voice, view } = await createCommandParts(
     config,
     desktop,
     browser,
@@ -338,6 +338,7 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
     apps,
     browser,
     sessions,
+    view,
     router,
     voice,
     log,

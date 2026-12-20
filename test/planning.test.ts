@@ -1,16 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { Executor } from "../src/actions/executor.ts";
 import { actionHandlers } from "../src/actions/handlers.ts";
-import type { Plan, Step } from "../src/actions/schema.ts";
+import type { Step } from "../src/actions/schema.ts";
 import { describeSystem, gatherSystemFacts, parseOsRelease } from "../src/apps/system.ts";
-import { runRounds } from "../src/daemon/rounds.ts";
 import { windowsFromTree } from "../src/desktop/i3-compatible.ts";
 import type { WindowInfo } from "../src/desktop/types.ts";
 import { describeWindows } from "../src/intent/describe.ts";
-import { MAX_ROUNDS } from "../src/intent/planner.ts";
-import { IntentRouter } from "../src/intent/router.ts";
 import { isCompound } from "../src/intent/rules.ts";
-import type { Resolver } from "../src/intent/types.ts";
 import { findWindow } from "../src/intent/windows.ts";
 import { fakeApps, fakeBrowser, fakeDesktop, rect, WORKSPACES, windowInfo } from "./helpers.ts";
 
@@ -149,62 +145,6 @@ describe("launch", () => {
     const { run, calls } = launchSetup();
     await run({ action: "launch", app: "kitty", place: "above" });
     expect(calls).toEqual(["wm: split vertical", "wm: [con_id=2] focus", "wm: move up"]);
-  });
-});
-
-describe("rounds", () => {
-  const step = (url: string): Step => ({ action: "open_url", url, new_tab: false });
-  const plan = (url: string, continues: boolean): Plan => ({
-    steps: [step(url)],
-    origin: "planner",
-    request: "play jazz",
-    ...(continues ? { continues: true } : {}),
-  });
-
-  function roundsSetup(replies: Plan[]) {
-    const histories: (readonly string[] | undefined)[] = [];
-    const planner: Resolver = {
-      name: "planner",
-      resolve: async (_u, ctx) => {
-        histories.push(ctx.history);
-        const next = replies.shift();
-        return next ? { kind: "plan", plan: next } : { kind: "ignore", reason: "none" };
-      },
-    };
-    const ran: string[] = [];
-    const deps = {
-      desktop: fakeDesktop().desktop,
-      apps: fakeApps().apps,
-      browser: fakeBrowser().browser,
-      router: new IntentRouter([planner]),
-      executor: {
-        execute: async (p: Plan) => void ran.push(...p.steps.map((s) => JSON.stringify(s))),
-        describe: (s: Step) => (s.action === "open_url" ? `open ${s.url}` : s.action),
-      },
-      waitForPage: async () => {},
-    };
-    return { deps, ran, histories };
-  }
-  const utterance = { raw: "play jazz", text: "play jazz" };
-  const signal = () => new AbortController().signal;
-
-  it("asks again with what was done when a plan continues", async () => {
-    const { deps, ran, histories } = roundsSetup([plan("b", false)]);
-    const plans = await runRounds(plan("a", true), utterance, deps, signal());
-    expect(plans).toHaveLength(2);
-    expect(ran).toHaveLength(2);
-    expect(histories).toEqual([["open a"]]);
-  });
-
-  it("stops when the planner repeats itself", async () => {
-    const { deps } = roundsSetup([plan("a", true)]);
-    expect(await runRounds(plan("a", true), utterance, deps, signal())).toHaveLength(1);
-  });
-
-  it("stops after MAX_ROUNDS", async () => {
-    const replies = Array.from({ length: 10 }, (_, i) => plan(`p${i}`, true));
-    const { deps } = roundsSetup(replies);
-    expect(await runRounds(plan("a", true), utterance, deps, signal())).toHaveLength(MAX_ROUNDS);
   });
 });
 

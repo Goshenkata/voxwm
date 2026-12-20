@@ -21,20 +21,34 @@ export interface PlannerOptions {
 }
 
 const PlanReply = z.object({
-  steps: StepListSchema,
-  done: z
-    .boolean()
+  check: z
+    .string()
+    .max(200)
     .optional()
-    .describe("false when you need to see the result before planning the rest"),
+    .describe("when continuing a request: did the steps so far work, judged from the desktop now"),
+  steps: StepListSchema,
+  finish: z
+    .object({
+      success: z.boolean().describe("true: the request is done; false: it can't be done"),
+      reason: z.string().max(80).describe("why, in a few words"),
+    })
+    .optional()
+    .describe("leave out only when you need to see the result before planning the rest"),
   next: z
     .string()
     .max(200)
     .optional()
-    .describe('with "done": false, what is left to do, in a few words'),
+    .describe("without finish: what is left to do, in a few words"),
 });
 
-/** Rounds of see-then-plan for one request, so a confused model can't loop forever. */
-export const MAX_ROUNDS = 4;
+/** When continuing a request the model must judge the result first: it plans better after it. */
+const ContinueReply = PlanReply.extend({
+  check: z
+    .string()
+    .min(1)
+    .max(160)
+    .describe("one short sentence: did the steps so far work, judged from the desktop now"),
+});
 
 /** One line per action, generated from the schemas so the prompt never drifts from them. */
 export function describeActions(): string {
@@ -59,8 +73,11 @@ const EXAMPLES = `Examples:
 "split the screen evenly between them" (two windows side by side) -> {"steps":[{"action":"resize","change":"set","dimension":"width","amount":50}]}
 "quit vim without saving", with a terminal running nvim -> {"steps":[{"action":"key","combos":["Escape"]},{"action":"type","text":":q!","submit":true}]}
 "put firefox and the terminal side by side on workspace 3" -> {"steps":[{"action":"move_to_workspace","workspace":3,"window":"firefox"},{"action":"move_to_workspace","workspace":3,"window":"terminal","follow":true}]}
-"play some jazz on youtube" -> {"steps":[{"action":"open_url","url":"https://www.youtube.com/results?search_query=jazz","new_tab":false}],"done":false,"next":"click the first jazz video"}
-  then, asked to "click the first jazz video" with the results page listed: {"steps":[{"action":"click","target":"<the first video title listed>"}],"done":true}
+"play some jazz on youtube", even with YouTube open -> {"steps":[{"action":"open_url","url":"https://www.youtube.com/results?search_query=jazz","new_tab":false}],"next":"click the first jazz video"}
+  then, with the results page listed: {"check":"the results page lists jazz videos","steps":[{"action":"click","target":"<the first video title listed>"}],"finish":{"success":true,"reason":"opened the first jazz video"}}
+  then, if the video page shows a "Play" button: {"check":"the video is open but paused","steps":[{"action":"key","combos":["k"]}],"finish":{"success":true,"reason":"the video is playing"}}
+  then, if it shows a "Pause" button instead: {"check":"the video is playing","steps":[],"finish":{"success":true,"reason":"the video is playing"}}
+"open the settings of my bank app" (no such app installed) -> {"steps":[],"finish":{"success":false,"reason":"no bank app is installed"}}
 "go to my email" -> {"steps":[{"action":"switch_tab","tab":"Gmail"}]}
 "switch to the claude session about the database" -> {"steps":[{"action":"switch_session","session":"database","app":"claude"}]}
 "put this on workspace 4 and go there" -> {"steps":[{"action":"move_to_workspace","workspace":4,"follow":true}]}
@@ -72,7 +89,7 @@ const EXAMPLES = `Examples:
 export function systemPrompt(windowManager: string): string {
   return `You turn voice commands into steps on a Linux desktop running the ${windowManager} tiling window manager.
 You are given the system and every workspace with its windows (position, focus, layout). Under a window: "tab N:" lines are its browser tabs, "page:" lines the clickable items on the focused page, "$" lines a terminal's recent commands and output, "<app> session:" / "<app> conversation:" lines its open agent sessions.
-Reply with JSON: {"steps": [...], "done": true|false}. Actions:
+Reply with JSON: {"check": "...", "steps": [...], "finish": {"success": true, "reason": "..."}}. Actions:
 ${describeActions()}
 
 Rules:
@@ -84,13 +101,14 @@ Rules:
 - In a browser, use switch_tab for open tabs, open_url for addresses and web_search for searches. For click, copy the quoted name of a "page:" line exactly.
 - Use switch_session to switch to an open agent session or conversation, using words from its session line (and optional "app" to narrow by provider when several apps have sessions).
 - "workspace N" always means focus_workspace N, even when that workspace is empty or not listed; workspace_step is only for "next", "previous" and "last".
-- Steps run in order; each acts on the window focused after the step before. launch focuses the new window, so typing right after it goes there; never add focus_window after a launch, and "done": true once the launch was all that was asked.
+- Steps run in order; each acts on the window focused after the step before. launch focuses the new window, so typing right after it goes there; never add focus_window after a launch, and finish once the launch was all that was asked.
 - To run a shell command, open or focus the terminal, then type the command with "submit": true. Use this system's own commands (see System). Terminal programs (vim, nvim, htop, the text editor) are run this way too, never launched as apps.
 - A program running in a terminal (its "running:" line) is controlled with keys and typing, not window actions: vim/nvim: key Escape, then type ":wq" (save and quit), ":q" or ":q!" (quit without saving) with "submit": true; stop a running command with ctrl+c; leave htop, less or man with q. To rerun or fix a command, type the new command line in full, taken from the "$" line.
 - Windows are closed, moved and focused with window, move_window and focus_window (window: an app name, "terminal" or "browser"); close_tab and switch_tab are only for browser tabs.
-- To play or find something on YouTube, open https://www.youtube.com/results?search_query=<words> and continue ("done": false) to click a result.
+- To play or find something on YouTube, even with YouTube open, open_url https://www.youtube.com/results?search_query=<words> (never web_search) and continue to click a result.
 - launch with "place" puts the new window right/left/below/above the focused window; focus_window another window first to place it next to that one.
-- Set "done": false only when later steps depend on what you can't see yet, such as search results, and say in "next" what is left; you will then be asked to do just that, with the new page. Otherwise "done": true.
+- Leave out "finish" only when later steps depend on what you can't see yet, such as search results, and say in "next" what is left; you will then see the desktop again and plan the rest. Otherwise finish: "success": true when your steps complete the request, false (with no steps) when it can't be done.
+- When continuing a request, first say in "check", in one short sentence, whether the steps so far worked, judged from the desktop now. Then plan from your check: if it says the request is done, finish with no steps; if a step failed or had no effect, try another way, not the same steps again.
 - If the request is not something to do on the desktop, or you are unsure, reply {"steps": []}.
 
 ${EXAMPLES}`;
@@ -108,38 +126,69 @@ export class OllamaPlanner implements Resolver {
 
   async resolve(utterance: Utterance, context: ResolveContext): Promise<Intent> {
     const snapshot = await context.snapshot();
-    const view = await this.#options.view.describe(snapshot, context.signal);
+    const view = context.view ?? (await this.#options.view.describe(snapshot, context.signal));
     const apps = `Installed apps: ${context.apps.names().slice(0, 80).join(", ")}`;
     const desktop = [this.#options.system ?? "", view, apps].filter(Boolean).join("\n");
-    const request = context.remaining
-      ? [
-          `Request: "${context.remaining}"`,
-          `(This finishes "${utterance.raw}"; already done: ${(context.history ?? []).join(", ")}.)`,
-        ].join("\n")
-      : `Request: "${utterance.raw}"`;
-    const reply = await this.#ollama.structured(PlanReply, {
-      model: this.#options.model,
-      think: this.#options.think,
-      contextLength: this.#options.contextLength,
-      timeoutMs: this.#options.timeoutMs,
-      signal: context.signal,
-      maxTokens: 600,
-      messages: [
-        { role: "system", content: systemPrompt(this.#options.windowManager) },
-        { role: "user", content: `${desktop}\n\n${request}` },
-      ],
-    });
-    if (reply.steps.length === 0)
-      return { kind: "ignore", reason: "the planner had no steps for it" };
-    return {
-      kind: "plan",
-      plan: {
-        steps: reply.steps,
-        origin: "planner",
-        request: utterance.raw,
-        ...(reply.done === false ? { continues: true } : {}),
-        ...(reply.done === false && reply.next ? { remaining: reply.next } : {}),
+    const continuing = Boolean(context.history?.length);
+    const reply: PlannerReply = await this.#ollama.structured(
+      continuing ? ContinueReply : PlanReply,
+      {
+        model: this.#options.model,
+        think: this.#options.think,
+        contextLength: this.#options.contextLength,
+        timeoutMs: this.#options.timeoutMs,
+        signal: context.signal,
+        maxTokens: 600,
+        messages: [
+          { role: "system", content: systemPrompt(this.#options.windowManager) },
+          { role: "user", content: `${desktop}\n\n${requestText(utterance, context)}` },
+        ],
       },
-    };
+    );
+    return replyIntent(reply, utterance, continuing);
   }
+}
+
+/** The planner's reply, as the model gives it. */
+export type PlannerReply = z.infer<typeof PlanReply>;
+
+/**
+ * A reply as an intent. A first reply that doesn't say what's left is all there is to it (the
+ * one-call path), and one without steps is not a desktop command. When continuing a request,
+ * only an explicit finish ends it, and no steps is a valid answer ("it's done").
+ */
+export function replyIntent(
+  reply: PlannerReply,
+  utterance: Utterance,
+  continuing: boolean,
+): Intent {
+  const finish =
+    reply.finish ?? (!continuing && !reply.next ? { success: true, reason: "done" } : undefined);
+  if (reply.steps.length === 0 && !continuing)
+    return { kind: "ignore", reason: reply.finish?.reason ?? "the planner had no steps for it" };
+  return {
+    kind: "plan",
+    plan: {
+      steps: reply.steps,
+      origin: "planner",
+      request: utterance.raw,
+      ...(reply.check ? { check: reply.check } : {}),
+      ...(finish ? { finish } : { continues: true }),
+      ...(!finish && reply.next ? { remaining: reply.next } : {}),
+    },
+  };
+}
+
+/** The request, and when continuing it, what was done so far and what to do now. */
+export function requestText(utterance: Utterance, context: ResolveContext): string {
+  const request = `Request: "${utterance.raw}"`;
+  if (!context.history?.length) return request;
+  return [
+    request,
+    `Done so far, oldest first:\n${context.history.map((line) => `- ${line}`).join("\n")}`,
+    ...(context.remaining ? [`Left to do, as you said: ${context.remaining}`] : []),
+    context.verify
+      ? "You finished, but the last steps' effect wasn't visible yet. Check the desktop above: if the request is done, finish with no steps; else give the steps still needed."
+      : "Check the desktop above, then give the steps still needed, and finish when the request is done or can't be done.",
+  ].join("\n");
 }

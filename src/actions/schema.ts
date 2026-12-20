@@ -262,4 +262,13 @@ export interface Plan {
   readonly continues?: boolean;
   /** With continues: what is left to do, in the planner's words ("click the first video"). */
   readonly remaining?: string;
+  /** The planner's judgement of the steps before this plan, from what the desktop shows now. */
+  readonly check?: string;
+  /** The planner says the request is done (success) or can't be done; absent: it continues. */
+  readonly finish?: PlanFinish;
+}
+
+export interface PlanFinish {
+  readonly success: boolean;
+  readonly reason: string;
 }

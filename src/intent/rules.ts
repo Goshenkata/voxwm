@@ -517,9 +517,9 @@ const CONTROL_RULES = BUILTIN_RULES.filter((r) => ["stop", "sleep", "yes", "no"]
  * Commands about voxwm itself ("stop", "yes"), recognised without any desktop state so the daemon
  * can act on them even while another command is still running.
  */
-export function matchControl(utterance: Utterance): ControlCommand | undefined {
+export function matchControl(utterance: Utterance): Exclude<ControlCommand, "resume"> | undefined {
   const rule = CONTROL_RULES.find((r) => r.pattern.test(utterance.text));
-  return rule?.id as ControlCommand | undefined;
+  return rule?.id as Exclude<ControlCommand, "resume"> | undefined;
 }
 
 /** Verbs that start a second command after "and": "open firefox and play some music". */

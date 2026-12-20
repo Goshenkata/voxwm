@@ -14,6 +14,7 @@ import type { Config } from "../config/schema.ts";
 import { errorMessage, isAbortLike } from "../core/types.ts";
 import type { Desktop } from "../desktop/types.ts";
 import type { VoiceTargets } from "../integrations/dictation.ts";
+import type { DesktopView } from "../integrations/view.ts";
 import { isNoise, toUtterance } from "../intent/normalize.ts";
 import { type IntentRouter, lazySnapshot } from "../intent/router.ts";
 import { matchControl } from "../intent/rules.ts";
@@ -28,7 +29,7 @@ import { Handoff } from "./handoff.ts";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
 
-import { runRounds } from "./rounds.ts";
+import { type LoopResult, type ResumeState, runRounds } from "./rounds.ts";
 
 export interface DaemonDeps {
   readonly config: Config;
@@ -42,6 +43,8 @@ export interface DaemonDeps {
   readonly apps: AppCatalog;
   readonly browser: BrowserServices;
   readonly sessions: SessionServices;
+  /** What the planner sees; looked at again before each later round of a multi-step request. */
+  readonly view?: Pick<DesktopView, "describe">;
   readonly notifier: Notifier;
   readonly log: Logger;
   /** Builds the executor; the daemon supplies how confirmations are asked. */
@@ -50,6 +53,13 @@ export interface DaemonDeps {
 
 interface PendingConfirmation {
   answer(yes: boolean): void;
+}
+
+/** A request that stopped before it was done, kept for a while for "keep going". */
+interface UnfinishedRequest {
+  readonly utterance: Utterance;
+  readonly resume: ResumeState;
+  readonly until: number;
 }
 
 export class VoxDaemon implements ControlTarget {
@@ -72,6 +82,7 @@ export class VoxDaemon implements ControlTarget {
   #transcriptions: Promise<void> = Promise.resolve();
   #messageTimer: NodeJS.Timeout | undefined;
   #onQuit: (() => void) | undefined;
+  #unfinished: UnfinishedRequest | undefined;
 
   constructor(deps: DaemonDeps) {
     this.#deps = deps;
@@ -324,7 +335,7 @@ export class VoxDaemon implements ControlTarget {
     return this.#runCommand(utterance);
   }
 
-  #control(command: ControlCommand): string {
+  #control(command: Exclude<ControlCommand, "resume">): string {
     switch (command) {
       case "yes":
       case "no":
@@ -346,7 +357,7 @@ export class VoxDaemon implements ControlTarget {
   async #runCommand(utterance: Utterance): Promise<string> {
     const job = new AbortController();
     this.#job = job;
-    const { desktop, router, apps, browser, sessions, log } = this.#deps;
+    const { config, desktop, router, apps, browser, sessions, view, log } = this.#deps;
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
     try {
@@ -355,25 +366,60 @@ export class VoxDaemon implements ControlTarget {
       const context = { snapshot, apps, browser, sessions, signal: job.signal };
       const intent = await router.resolve(utterance, context);
       const resolveMs = elapsed();
-      if (intent.kind === "control") return this.#control(intent.command);
+      let request = utterance;
+      let resume: ResumeState | undefined;
+      if (intent.kind === "control") {
+        if (intent.command !== "resume") return this.#control(intent.command);
+        const unfinished = this.#unfinished;
+        this.#unfinished = undefined;
+        if (!unfinished || unfinished.until < Date.now()) {
+          this.#settle("nothing to continue");
+          return "nothing to continue";
+        }
+        request = unfinished.utterance;
+        resume = unfinished.resume;
+        log.info({ request: request.raw, rounds: resume.rounds.length }, "resuming");
+      }
       if (intent.kind === "ignore") {
         log.info({ text: utterance.text, reason: intent.reason }, "no command");
         this.#settle(`? ${utterance.text}`);
         return intent.reason;
       }
-      const plans = await runRounds(
-        intent.plan,
-        utterance,
-        { desktop, apps, browser, sessions, router, executor: this.#executor },
+      if (intent.kind === "plan") this.#unfinished = undefined; // "keep going" means this one now
+      const { agent } = config;
+      const result = await runRounds(
+        intent.kind === "plan" ? intent.plan : undefined,
+        request,
+        {
+          desktop,
+          apps,
+          browser,
+          sessions,
+          router,
+          executor: this.#executor,
+          ...(view ? { view } : {}),
+        },
         job.signal,
-        (plan, round) => {
-          const summary = this.#summarize(plan);
-          log.info({ origin: plan.origin, steps: plan.steps, round, resolveMs }, "running");
-          this.#setStatus("acting", summary);
+        {
+          limits: {
+            maxRounds: agent.max_rounds,
+            timeBudgetMs: agent.time_budget_ms,
+            historyRounds: agent.history_rounds,
+          },
+          ...(resume ? { resume } : {}),
+          onPlan: (plan, round) => {
+            const summary = this.#summarize(plan);
+            log.info({ origin: plan.origin, steps: plan.steps, round, resolveMs }, "running");
+            this.#setStatus("acting", summary);
+          },
+          onRound: (record) => {
+            if (record.check || record.error || record.verify) log.info(record, "round checked");
+          },
         },
       );
-      const summary = plans.map((p) => this.#summarize(p)).join(", ");
-      log.info({ resolveMs, rounds: plans.length, totalMs: elapsed() }, "done");
+      if (result.outcome !== "done") return this.#unfinishedRequest(request, result);
+      const summary = result.plans.map((p) => this.#summarize(p)).join(", ");
+      log.info({ resolveMs, rounds: result.plans.length, totalMs: elapsed() }, "done");
       this.#settle(summary);
       return `done: ${summary}`;
     } catch (error) {
@@ -387,6 +433,39 @@ export class VoxDaemon implements ControlTarget {
     } finally {
       if (this.#job === job) this.#job = undefined;
     }
+  }
+
+  /** A request stopped before it was done: keep it for "keep going", and say what's left. */
+  #unfinishedRequest(utterance: Utterance, result: LoopResult): string {
+    const { config, log } = this.#deps;
+    if (result.rounds.length > 0) {
+      this.#unfinished = {
+        utterance,
+        resume: {
+          rounds: result.rounds,
+          ...(result.remaining ? { remaining: result.remaining } : {}),
+        },
+        until: Date.now() + config.agent.resume_ms,
+      };
+    }
+    if (result.outcome === "stopped") {
+      log.info({ request: utterance.raw, reason: result.reason }, "stopped");
+      this.#settle("cancelled");
+      return "cancelled";
+    }
+    const { outcome, reason, remaining, rounds } = result;
+    log.warn({ request: utterance.raw, outcome, reason, remaining, rounds }, "not finished");
+    const left = remaining ? ` Left to do: ${remaining}.` : "";
+    this.#setStatus("error", `not finished: ${reason}`);
+    if (config.ui.notify) {
+      this.#deps.notifier.notify(
+        "voxwm: couldn't finish",
+        `"${utterance.raw}": ${reason}.${left} Say "keep going" to try again.`,
+        "normal",
+      );
+    }
+    this.#scheduleSettle();
+    return `${outcome === "failed" ? "failed" : "gave up"}: ${reason}`;
   }
 
   #summarize(plan: Plan): string {
