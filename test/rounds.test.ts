@@ -8,10 +8,12 @@ import {
   type RoundOptions,
   runRounds,
 } from "../src/daemon/rounds.ts";
+import { toUtterance } from "../src/intent/normalize.ts";
 import { type PlannerReply, replyIntent } from "../src/intent/planner.ts";
 import { IntentRouter } from "../src/intent/router.ts";
+import { BUILTIN_RULES, matchControl, RuleResolver } from "../src/intent/rules.ts";
 import type { ResolveContext, Resolver } from "../src/intent/types.ts";
-import { fakeApps, fakeBrowser, fakeDesktop } from "./helpers.ts";
+import { fakeApps, fakeBrowser, fakeDesktop, resolveContext } from "./helpers.ts";
 
 const utterance = { raw: "play jazz", text: "play jazz" };
 const open = (url: string): Step => ({ action: "open_url", url, new_tab: false });
@@ -346,5 +348,60 @@ describe("the round loop", () => {
       "saw: nothing yet; did nothing",
     ]);
     expect(historyLines([{ round: 1, steps: ["x".repeat(500)] }], 1)[0]).toHaveLength(400);
+  });
+});
+
+describe("YouTube rule", () => {
+  const resolve = (raw: string) =>
+    new RuleResolver(BUILTIN_RULES).resolve(toUtterance(raw), resolveContext());
+
+  it.each([
+    ["Play some jazz on YouTube.", "jazz"],
+    ["put on a youtube video about cats", "cats"],
+    ["watch lo-fi beats on youtube", "lo+fi+beats"],
+  ])("%j opens the results and continues to play one", async (raw, query) => {
+    const intent = await resolve(raw);
+    expect(intent?.kind === "plan" && intent.plan).toMatchObject({
+      steps: [{ action: "open_url", url: `https://www.youtube.com/results?search_query=${query}` }],
+      origin: "rule",
+      continues: true,
+    });
+  });
+
+  it("searching ends at the results", async () => {
+    const intent = await resolve("search for cats on youtube");
+    expect(intent?.kind === "plan" && intent.plan.continues).toBeUndefined();
+  });
+
+  it("a rule's plan that continues goes on to the planner", async () => {
+    const { deps, contexts } = setup({
+      replies: [{ steps: [], finish: { success: true, reason: "playing" } }],
+    });
+    const rule: Plan = {
+      steps: [open("results")],
+      origin: "rule",
+      request: "play jazz",
+      continues: true,
+      remaining: "play one",
+    };
+    const result = await run(rule, deps);
+    expect(result.outcome).toBe("done");
+    expect(contexts[0]).toMatchObject({ history: ["did: open results"], remaining: "play one" });
+  });
+});
+
+describe("control words", () => {
+  it.each([
+    ["cancel that", "stop"],
+    ["Stop it.", "stop"],
+    ["keep going", undefined], // not a control word: dictation in a chat app keeps it
+  ])("%j → %s", (raw, expected) => expect(matchControl(toUtterance(raw))).toBe(expected));
+
+  it.each(["keep going", "Continue.", "carry on", "try again"])("%j resumes", async (raw) => {
+    const intent = await new RuleResolver(BUILTIN_RULES).resolve(
+      toUtterance(raw),
+      resolveContext(),
+    );
+    expect(intent).toEqual({ kind: "control", command: "resume" });
   });
 });

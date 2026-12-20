@@ -212,6 +212,23 @@ const BROWSER_RULES: readonly Rule[] = [
     },
   },
   {
+    // Playing needs the results first: the planner picks a video in the next round and checks
+    // that it plays. Searching ends at the results.
+    id: "youtube",
+    pattern:
+      /^(play|put on|watch|search(?: for)?|find|look up) (?:me )?(.+?) (?:on|from) youtube$|^(play|put on|watch) (?:a )?youtube videos? (?:about|of|on|with) (.+)$/,
+    build: (m, u) => {
+      const verb = m[1] ?? m[3] ?? "";
+      const query = (m[2] ?? m[4] ?? "").replace(/^(?:some|a|an) /, "");
+      if (!query) return undefined;
+      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query).replace(/%20/g, "+")}`;
+      const open: Plan = { steps: [{ action: "open_url", url }], origin: "rule", request: u.raw };
+      if (/^(?:search|find|look)/.test(verb)) return { kind: "plan", plan: open };
+      const remaining = "play the video that best matches the request, and make sure it plays";
+      return { kind: "plan", plan: { ...open, continues: true, remaining } };
+    },
+  },
+  {
     id: "web-search",
     pattern: /^(?:search|google|look up|search the web) (?:for )?(.+)$/,
     build: (_m, u) => {
@@ -303,7 +320,7 @@ function rawAfter(raw: string, words: RegExp): string {
 export const BUILTIN_RULES: readonly Rule[] = [
   {
     id: "stop",
-    pattern: /^(?:stop|cancel|abort|never ?mind|forget it)$/,
+    pattern: /^(?:stop|cancel|abort|never ?mind|forget it)(?: (?:it|that|this))?$/,
     build: () => control("stop"),
   },
   {
@@ -320,6 +337,12 @@ export const BUILTIN_RULES: readonly Rule[] = [
     id: "no",
     pattern: /^(?:no|nope|nah|don't|do not|negative|wrong)$/,
     build: () => control("no"),
+  },
+  {
+    // Not a control word: dictated "keep going" in a chat app stays the app's.
+    id: "resume",
+    pattern: /^(?:keep going|continue|carry on|go on|try again|finish (?:it|that|the job))$/,
+    build: () => control("resume"),
   },
   {
     id: "workspace",
