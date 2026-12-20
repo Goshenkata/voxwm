@@ -159,13 +159,14 @@ const vscodeCommand = program.command("vscode").description("the VS Code compani
 
 vscodeCommand
   .command("install")
-  .description("copy the companion extension into VS Code's extensions folder")
-  .option("--extensions-dir <dir>", "VS Code's extensions folder", "~/.vscode/extensions")
-  .action(async (options: { extensionsDir: string }) => {
+  .description("pack the companion extension and install it with `code --install-extension`")
+  .option("--code <command>", "VS Code's command (codium, code-oss…)", "code")
+  .option("--extensions-dir <dir>", "another extensions folder, for a throwaway profile")
+  .action(async (options: { code: string; extensionsDir?: string }) => {
     const { installVsCodeExtension } = await import("./integrations/vscode-install.ts");
-    const result = await installVsCodeExtension(options.extensionsDir);
-    console.log(`Installed ${result.dir}`);
-    console.log("Restart VS Code (or run 'Developer: Reload Window') to start it.");
+    const result = await installVsCodeExtension(options);
+    console.log(`Installed ${result.id} ${result.version} from ${result.vsix}`);
+    console.log("Reload open VS Code windows ('Developer: Reload Window') to start it there.");
   });
 
 const browserCommand = program.command("browser").description("the browser extension bridge");

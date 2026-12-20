@@ -378,6 +378,25 @@ export function cleanFileQuery(query: string): string {
     .trim();
 }
 
+/**
+ * A file whose name is exactly what was said ("planner.ts", or "readme" for README.md) beats any
+ * fuzzy match, which would otherwise pick bench-planner.ts. Among several, an open editor, then the
+ * one nearest the folder's top.
+ */
+export function exactFileMatch(
+  query: string,
+  candidates: readonly FileCandidate[],
+): FileCandidate | undefined {
+  const wanted = cleanFileQuery(query);
+  if (!wanted || wanted.includes("/")) return undefined;
+  const stem = (name: string) => name.replace(/\.[^.]+$/, "");
+  const same = candidates.filter((c) => {
+    const name = c.name.toLowerCase();
+    return name === wanted || (!wanted.includes(".") && stem(name) === wanted);
+  });
+  return same.sort((a, b) => Number(b.open) - Number(a.open) || a.depth - b.depth)[0];
+}
+
 export function fileCandidates(state: VsCodeState, paths: readonly string[]): FileCandidate[] {
   const openByPath = new Map(
     state.editors.filter((e) => e.kind === "file" && e.path).map((e) => [e.path, e]),
@@ -447,7 +466,9 @@ export class VsCodeEditors implements EditorServices {
     const instance = await this.#instance(request);
     const paths = await this.#bridge.files(instance, request.signal).catch(() => []);
     const candidates = fileCandidates(instance.state, paths);
-    const file = await this.#files.find(query, candidates, request.signal);
+    const file =
+      exactFileMatch(query, candidates) ??
+      (await this.#files.find(query, candidates, request.signal));
     return { instance, file };
   }
 
