@@ -138,7 +138,9 @@ describe.runIf(enabled)("speech end to end", () => {
     const recording = join_(
       roomTone(0.5),
       await speak("rhvoice", "go to"),
-      roomTone(0.35),
+      // With RHVoice's own trailing and leading silence this is a ~0.4 s pause, under the
+      // 0.5 s that ends a command. A pause over ~0.5 s splits it in two.
+      roomTone(0.15),
       await speak("rhvoice", "workspace three"),
       roomTone(1.2),
     );

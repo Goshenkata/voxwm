@@ -32,7 +32,7 @@ export const ConfigSchema = z.object({
       /** Speech must last this long to count, so clicks and coughs are ignored. */
       min_speech_ms: Millis.default(200),
       /** Silence that ends a command. Raise it if pauses cut you off mid-sentence. */
-      min_silence_ms: Millis.default(700),
+      min_silence_ms: Millis.default(500),
       pre_roll_ms: Millis.default(300),
       post_roll_ms: Millis.default(150),
       max_utterance_ms: Millis.default(15_000),
