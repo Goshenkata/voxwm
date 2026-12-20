@@ -38,14 +38,20 @@ export interface TabMatcher {
   ): Promise<BrowserTab | undefined>;
 }
 
-/** Control of the page in the focused browser window (clicks by element name). */
+/** Raw requests to the extension in a browser, for operations beyond tabs. */
+export interface ExtensionChannel {
+  /** Asks one connected instance of `browser`; rejects if none is connected or it refuses. */
+  request(browser: BrowserName, op: string, args: object, signal: AbortSignal): Promise<unknown>;
+}
+
+/** Control of the page in a browser's focused window (clicks by element name). */
 export interface PageControl {
-  /** True if this window's page can be controlled (e.g. it is Chromium with remote debugging). */
-  handles(app: string): boolean;
+  /** True if pages in this browser can be controlled. */
+  handles(browser: BrowserName): boolean;
   /** Clicks the element best matching `target`; resolves false if none matches. */
-  click(target: string, signal: AbortSignal): Promise<boolean>;
+  click(browser: BrowserName, target: string, signal: AbortSignal): Promise<boolean>;
   /** Names of the visible links, buttons and fields, for the planner. */
-  elements(signal: AbortSignal): Promise<readonly string[]>;
+  elements(browser: BrowserName, signal: AbortSignal): Promise<readonly string[]>;
 }
 
 /** The window-manager class of each browser, as i3 and Sway report it. */

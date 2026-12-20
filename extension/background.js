@@ -1,7 +1,9 @@
 /**
  * voxwm browser bridge. Connects to the local `voxwm` native messaging host and answers its
- * requests about tabs: list, switch, close, open an address, search. Nothing else: no page
- * content is read here, and no network requests are made.
+ * requests: list, switch, close and open tabs, search, and (where the build has page access, i.e.
+ * Firefox) list the active page's buttons, links and fields and click one by name. Page access only
+ * happens when voxwm asks, only in the active tab of the focused window, and returns element names
+ * only. No network requests are made.
  *
  * Shared by the Chromium (MV3 service worker) and Firefox (MV2 background page) builds.
  */
@@ -62,6 +64,139 @@ async function activeTab() {
   return tab;
 }
 
+/**
+ * Runs inside the page (serialized by scripting.executeScript, so it must be self-contained).
+ * op "elements": the visible controls as "kind: name" lines, for the planner.
+ * op "click": clicks the control best matching `target`: an exact name, then a name containing it,
+ * then any visible text containing it. Returns the clicked element's name, or null.
+ */
+function voxwmPage({ op, target, limit = 60 }) {
+  const SELECTOR = [
+    "a[href]",
+    "button",
+    'input:not([type="hidden"])',
+    "textarea",
+    "select",
+    "summary",
+    '[contenteditable="true"]',
+    '[contenteditable=""]',
+    ...[
+      "button",
+      "link",
+      "tab",
+      "menuitem",
+      "checkbox",
+      "radio",
+      "option",
+      "switch",
+      "textbox",
+      "searchbox",
+      "combobox",
+    ].map((role) => `[role="${role}"]`),
+  ].join(",");
+  const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+  const shown = (el) => {
+    const box = el.getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) return false;
+    const style = getComputedStyle(el);
+    return style.visibility !== "hidden" && style.display !== "none" && style.opacity !== "0";
+  };
+  const onScreen = (el) => {
+    const box = el.getBoundingClientRect();
+    return box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+  };
+  const names = (el) => {
+    const out = [];
+    const ids = el.getAttribute("aria-labelledby");
+    if (ids)
+      out.push(ids.split(/\s+/).map((id) => document.getElementById(id)?.innerText ?? "").join(" "));
+    out.push(el.getAttribute("aria-label"));
+    if (el.labels) for (const label of el.labels) out.push(label.innerText);
+    out.push(el.innerText);
+    if (el.type === "submit" || el.type === "button") out.push(el.value);
+    out.push(el.placeholder, el.getAttribute("title"), el.querySelector?.("img[alt]")?.alt);
+    return out.map(clean).filter(Boolean);
+  };
+  const kind = (el) => {
+    const role = el.getAttribute("role");
+    if (role) return role;
+    if (el.tagName === "A") return "link";
+    if (el.tagName === "INPUT")
+      return ["submit", "button", "reset"].includes(el.type) ? "button" : el.type || "field";
+    return el.tagName.toLowerCase();
+  };
+  const controls = [...document.querySelectorAll(SELECTOR)].filter(shown);
+
+  if (op === "elements") {
+    const seen = new Set();
+    const lines = [];
+    for (const el of controls) {
+      if (!onScreen(el)) continue;
+      const name = names(el)[0]?.slice(0, 60);
+      const line = name && `${kind(el)}: ${name}`;
+      if (line && !seen.has(line)) {
+        seen.add(line);
+        lines.push(line);
+      }
+      if (lines.length >= limit) break;
+    }
+    return lines;
+  }
+
+  if (op !== "click") throw new Error(`unknown page request: ${op}`);
+  const want = clean(target).toLowerCase();
+  if (!want) return null;
+  // On-screen matches first, then the rest of the page in document order.
+  const byScreen = (list) => [...list.filter(onScreen), ...list.filter((el) => !onScreen(el))];
+  const lowered = controls.map((el) => [el, names(el).map((n) => n.toLowerCase())]);
+  const exact = lowered.filter(([, n]) => n.some((x) => x === want)).map(([el]) => el);
+  const partial = lowered.filter(([, n]) => n.some((x) => x.includes(want))).map(([el]) => el);
+  let found = byScreen(exact)[0] ?? byScreen(partial)[0];
+  if (!found) {
+    // Text that isn't a known control, like a clickable <div>: click its nearest control, or itself.
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const hits = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (parent && clean(node.data).toLowerCase().includes(want) && shown(parent))
+        hits.push(parent.closest(SELECTOR) ?? parent);
+    }
+    found = byScreen(hits)[0];
+  }
+  if (!found) return null;
+
+  found.scrollIntoView({ block: "center", inline: "center" });
+  const box = found.getBoundingClientRect();
+  const at = {
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    view: window,
+    clientX: box.left + box.width / 2,
+    clientY: box.top + box.height / 2,
+    button: 0,
+  };
+  found.dispatchEvent(new PointerEvent("pointerdown", { ...at, buttons: 1 }));
+  found.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1 }));
+  found.focus?.({ preventScroll: true });
+  found.dispatchEvent(new PointerEvent("pointerup", at));
+  found.dispatchEvent(new MouseEvent("mouseup", at));
+  found.click();
+  return names(found)[0] ?? kind(found);
+}
+
+async function inActivePage(args) {
+  if (!api.scripting) throw new Error("this browser build has no page access");
+  const tab = await activeTab();
+  if (!tab) throw new Error("no active tab");
+  const [frame] = await api.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: voxwmPage,
+    args: [args],
+  });
+  return frame?.result ?? null;
+}
+
 const OPS = {
   async tabs() {
     const focused = await focusedWindowId();
@@ -88,6 +223,8 @@ const OPS = {
         : await api.tabs.update(current.id, { url });
     return describeTab(tab, tab.windowId);
   },
+  pageElements: ({ limit }) => inActivePage({ op: "elements", limit }),
+  pageClick: ({ target }) => inActivePage({ op: "click", target }),
   async search({ query }) {
     const current = await activeTab();
     if (BROWSER === "firefox") await api.search.search({ query, tabId: current?.id });

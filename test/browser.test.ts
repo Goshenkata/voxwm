@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
 import { NativeTabSource } from "../src/browser/bridge.ts";
+import { ExtensionPageControl, RoutedPageControl } from "../src/browser/extension-page.ts";
 import { runHost } from "../src/browser/host.ts";
 import { chromiumExtensionId } from "../src/browser/install.ts";
 import {
@@ -15,6 +16,7 @@ import {
 } from "../src/browser/match.ts";
 import { decodeMessages, encodeMessage } from "../src/browser/native-messaging.ts";
 import { cleanTarget } from "../src/browser/page.ts";
+import type { BrowserName, ExtensionChannel, PageControl } from "../src/browser/types.ts";
 import type { OllamaClient } from "../src/llm/ollama.ts";
 import { TABS, tab } from "./helpers.ts";
 
@@ -144,4 +146,61 @@ describe("helpers", () => {
     ['"Search"', "Search"],
     ["on the English link", "English"],
   ])("cleanTarget(%j) = %j", (target, expected) => expect(cleanTarget(target)).toBe(expected));
+});
+
+describe("page control through the extension", () => {
+  const channel = (answer: (op: string, args: object) => unknown) => {
+    const requests: string[] = [];
+    const c: ExtensionChannel = {
+      request: async (browser, op, args) => {
+        requests.push(`${browser} ${op} ${JSON.stringify(args)}`);
+        return answer(op, args);
+      },
+    };
+    return { c, requests };
+  };
+  const signal = () => new AbortController().signal;
+
+  it("asks the extension to click the cleaned-up name", async () => {
+    const { c, requests } = channel(() => "Sign in");
+    const page = new ExtensionPageControl(c, ["firefox"]);
+    expect(page.handles("firefox")).toBe(true);
+    expect(page.handles("chromium")).toBe(false);
+    expect(await page.click("firefox", "the Sign in button", signal())).toBe(true);
+    expect(requests).toEqual(['firefox pageClick {"target":"Sign in"}']);
+  });
+
+  it("reports no match, and pages it can't script, as nothing clicked", async () => {
+    const none = new ExtensionPageControl(channel(() => null).c, ["firefox"]);
+    expect(await none.click("firefox", "nope", signal())).toBe(false);
+    const refused = new ExtensionPageControl(
+      {
+        request: async () => {
+          throw new Error("Missing host permission for the tab");
+        },
+      },
+      ["firefox"],
+    );
+    expect(await refused.click("firefox", "x", signal())).toBe(false);
+    expect(await refused.elements("firefox", signal())).toEqual([]);
+  });
+
+  it("returns the element list and ignores malformed answers", async () => {
+    const good = new ExtensionPageControl(channel(() => ["link: English"]).c, ["firefox"]);
+    expect(await good.elements("firefox", signal())).toEqual(["link: English"]);
+    const bad = new ExtensionPageControl(channel(() => ({ x: 1 })).c, ["firefox"]);
+    expect(await bad.elements("firefox", signal())).toEqual([]);
+  });
+
+  it("routes each browser to the control that handles it", async () => {
+    const control = (name: BrowserName): PageControl => ({
+      handles: (b) => b === name,
+      click: async () => true,
+      elements: async () => [`from ${name}`],
+    });
+    const routed = new RoutedPageControl([control("chromium"), control("firefox")]);
+    expect(await routed.elements("firefox", signal())).toEqual(["from firefox"]);
+    expect(await routed.elements("chromium", signal())).toEqual(["from chromium"]);
+    expect(new RoutedPageControl([control("chromium")]).handles("firefox")).toBe(false);
+  });
 });

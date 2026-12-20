@@ -4,9 +4,10 @@ import { paths } from "../config/paths.ts";
 import type { Config } from "../config/schema.ts";
 import { OllamaClient } from "../llm/ollama.ts";
 import { NativeTabSource, NO_TABS } from "./bridge.ts";
+import { ExtensionPageControl, RoutedPageControl } from "./extension-page.ts";
 import { ChainTabMatcher, EmbeddingTabMatcher, FuzzyTabMatcher } from "./match.ts";
 import { ChromiumPageControl } from "./page.ts";
-import { type BrowserServices, NO_PAGE, type TabMatcher } from "./types.ts";
+import { type BrowserServices, NO_PAGE, type PageControl, type TabMatcher } from "./types.ts";
 
 export function createBrowserServices(config: Config): BrowserServices {
   const settings = config.browser;
@@ -26,11 +27,15 @@ export function createBrowserServices(config: Config): BrowserServices {
     );
   }
   const tabs = new NativeTabSource(paths.browserSocketDir());
+  const pages: PageControl[] = [];
+  if (settings.cdp_url) pages.push(new ChromiumPageControl(settings.cdp_url, tabs));
+  // Only the Firefox build of the extension asks for page access.
+  pages.push(new ExtensionPageControl(tabs, ["firefox"]));
   return {
     tabs,
     matcher: new ChainTabMatcher(matchers),
     strictMatcher: fuzzy,
-    page: settings.cdp_url ? new ChromiumPageControl(settings.cdp_url, tabs) : NO_PAGE,
+    page: new RoutedPageControl(pages),
   };
 }
 
@@ -51,10 +56,10 @@ export function dryRunBrowser(real: BrowserServices, log: (line: string) => void
       search: (browser, query) => note(`tab: ${browser} search "${query}"`)(),
     },
     page: {
-      handles: (app) => real.page.handles(app),
-      elements: (signal) => real.page.elements(signal),
-      click: async (target) => {
-        log(`page: click "${target}"`);
+      handles: (browser) => real.page.handles(browser),
+      elements: (browser, signal) => real.page.elements(browser, signal),
+      click: async (browser, target) => {
+        log(`page: ${browser} click "${target}"`);
         return true;
       },
     },

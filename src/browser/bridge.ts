@@ -4,7 +4,13 @@ import { createConnection } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
-import { BROWSER_NAMES, type BrowserName, type BrowserTab, type TabSource } from "./types.ts";
+import {
+  BROWSER_NAMES,
+  type BrowserName,
+  type BrowserTab,
+  type ExtensionChannel,
+  type TabSource,
+} from "./types.ts";
 
 const SOCKET = /^voxwm-browser-(chromium|firefox)(?:-\d+)?\.sock$/;
 
@@ -55,7 +61,7 @@ function call(path: string, op: string, args: object, signal: AbortSignal): Prom
   });
 }
 
-export class NativeTabSource implements TabSource {
+export class NativeTabSource implements TabSource, ExtensionChannel {
   readonly #dir: string;
 
   constructor(dir: string) {
@@ -73,19 +79,27 @@ export class NativeTabSource implements TabSource {
   }
 
   /** Tries each instance of `browser` until one accepts (tab ids belong to one instance). */
-  async #first(browser: BrowserName, op: string, args: object, signal: AbortSignal): Promise<void> {
+  async request(
+    browser: BrowserName,
+    op: string,
+    args: object,
+    signal: AbortSignal,
+  ): Promise<unknown> {
     const endpoints = await this.#endpoints(browser);
     if (endpoints.length === 0) throw new Error(`${browser} is not connected to voxwm`);
     let lastError: unknown;
     for (const endpoint of endpoints) {
       try {
-        await call(endpoint.path, op, args, signal);
-        return;
+        return await call(endpoint.path, op, args, signal);
       } catch (error) {
         lastError = error;
       }
     }
     throw lastError;
+  }
+
+  async #first(browser: BrowserName, op: string, args: object, signal: AbortSignal): Promise<void> {
+    await this.request(browser, op, args, signal);
   }
 
   async connected(signal: AbortSignal): Promise<readonly BrowserName[]> {

@@ -4,7 +4,7 @@
  * the browser you already use and never closes it.
  */
 import { type Browser, chromium, type Locator, type Page } from "playwright-core";
-import { browserOfApp, type PageControl, type TabSource } from "./types.ts";
+import type { BrowserName, PageControl, TabSource } from "./types.ts";
 
 const ROLES = [
   "button",
@@ -63,8 +63,8 @@ export class ChromiumPageControl implements PageControl {
     this.#tabs = tabs;
   }
 
-  handles(app: string): boolean {
-    return browserOfApp(app) === "chromium";
+  handles(browser: BrowserName): boolean {
+    return browser === "chromium";
   }
 
   #connect(): Promise<Browser> {
@@ -98,7 +98,7 @@ export class ChromiumPageControl implements PageControl {
     return undefined;
   }
 
-  async click(target: string, signal: AbortSignal): Promise<boolean> {
+  async click(_browser: BrowserName, target: string, signal: AbortSignal): Promise<boolean> {
     const page = await this.#activePage(signal);
     if (!page) return false;
     const element = await findElement(page, target);
@@ -108,7 +108,7 @@ export class ChromiumPageControl implements PageControl {
     return true;
   }
 
-  async elements(signal: AbortSignal): Promise<readonly string[]> {
+  async elements(_browser: BrowserName, signal: AbortSignal): Promise<readonly string[]> {
     const page = await this.#activePage(signal);
     if (!page) return [];
     return page

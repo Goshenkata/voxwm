@@ -71,7 +71,7 @@ export async function describeBrowser(
   const { tabs, page } = context.browser;
   const [all, elements] = await Promise.all([
     tabs.tabs(context.signal).catch(() => []),
-    page.handles(focused.app) ? page.elements(context.signal).catch(() => []) : [],
+    page.handles(browser) ? page.elements(browser, context.signal).catch(() => []) : [],
   ]);
   const here = all.filter((t) => t.browser === browser && t.windowFocused).slice(0, 25);
   const lines: string[] = [];

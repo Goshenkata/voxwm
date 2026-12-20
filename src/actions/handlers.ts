@@ -221,10 +221,11 @@ export const actionHandlers: ActionHandlers = {
     gatesItself: true,
     run: async (s, c) => {
       const focused = (await c.snapshot()).focused;
-      if (focused && c.browser.page.handles(focused.app) && !s.double && !s.button) {
-        // Chromium page control: find the element by its name, no screenshot needed.
+      const browser = focused && browserOfApp(focused.app);
+      if (browser && c.browser.page.handles(browser) && !s.double && !s.button) {
+        // Page control: find the element by its name, no screenshot needed.
         await c.gate(`click "${s.target}"?`);
-        if (await c.browser.page.click(s.target, c.signal)) return;
+        if (await c.browser.page.click(browser, s.target, c.signal)) return;
       }
       const point = await c.locator.locate(s.target, c.signal);
       if (!point) throw new Error(`couldn't find "${s.target}" on screen`);

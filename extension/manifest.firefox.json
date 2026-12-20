@@ -1,11 +1,11 @@
 {
   "manifest_version": 2,
   "name": "voxwm",
-  "version": "0.1.0",
-  "description": "Lets voxwm voice control list, switch, close and open tabs.",
+  "version": "0.2.0",
+  "description": "Lets voxwm voice control list, switch, close and open tabs, and click buttons and links by name.",
   "browser_specific_settings": {
     "gecko": { "id": "voxwm@voxwm.local", "strict_min_version": "115.0" }
   },
-  "permissions": ["tabs", "nativeMessaging", "search"],
+  "permissions": ["tabs", "nativeMessaging", "search", "scripting", "<all_urls>"],
   "background": { "scripts": ["background.js"], "persistent": true }
 }

@@ -141,6 +141,30 @@ describe("Executor", () => {
     expect(calls).toEqual(["move: 10,20", "asked: click Sign in here?", "click: left x1"]);
   });
 
+  it("clicks by name in a browser page without a screenshot", async () => {
+    const clicked: string[] = [];
+    const { run, calls } = setup({
+      page: {
+        handles: (b) => b === "firefox",
+        click: async (b, target) => {
+          clicked.push(`${b}: ${target}`);
+          return true;
+        },
+      },
+    });
+    await run("rule", { action: "click", target: "Sign in" });
+    expect(clicked).toEqual(["firefox: Sign in"]);
+    expect(calls).toEqual([]); // no pointer move, no question
+  });
+
+  it("falls back to vision when the page has no such element", async () => {
+    const { run, calls } = setup({
+      page: { handles: () => true, click: async () => false },
+    });
+    await run("rule", { action: "click", target: "Sign in" });
+    expect(calls).toEqual(["move: 10,20", "click: left x1"]);
+  });
+
   it("fails clearly when the target is not on screen", async () => {
     const { run } = setup({ locate: async () => undefined });
     await expect(run("planner", { action: "click", target: "Nope" })).rejects.toThrow(

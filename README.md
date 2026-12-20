@@ -52,12 +52,17 @@ Any window phrase can name an open window by app or title; without one it acts o
 | Closing | "close the youtube tab" (only an exact or near-exact name, never a guess by meaning) |
 | Addresses | "open github.com" (new tab), "go to archlinux dot org" (this tab) |
 | Search | "search for arch linux wiki" (the browser's default search engine) |
-| Clicks in Chromium | "click English", "click the sign in button" (found by name on the page, no screenshot) |
+| Clicks | "click English", "click the sign in button", "click the search box" (found by name on the page, no screenshot) |
 
 A tab name is matched as text first (Fuse.js), then by meaning with EmbeddingGemma through Ollama,
 so "the videos tab" finds YouTube. A match needs a minimum similarity and a clear lead over the
 second-best tab; otherwise the request goes to the planner, which also sees the focused window's
-tabs and, in Chromium, the page's buttons, links and fields. Both take about 0.1 s.
+tabs and the page's buttons, links and fields, so "go to the talk page" or "open the edit history"
+become clicks. Matching and clicking take about 0.1 s.
+
+Page clicks go through Playwright in Chromium and through the extension in Firefox. The extension
+runs a small script in the active tab only when voxwm asks, and returns element names only. Pages
+a browser keeps from extensions (`about:` pages, the add-on store) fall back to the vision model.
 
 Anything else goes to the planner (about 0.2 s with Gemma 4 E4B): "open a new tab and go to
 github.com", "put the terminal next to firefox", "click the sign in button".
@@ -131,8 +136,9 @@ host for Firefox, Chromium and Chrome, and (with `--chromium-flags`) adds to
 --load-extension=/home/<you>/.local/share/voxwm/extension/chromium
 ```
 
-**Firefox** only loads unsigned add-ons from its system folder, so it needs one root command, then
-enabling "voxwm" in Firefox (it asks, or in Add-ons):
+**Firefox** only loads unsigned add-ons from its system folder, so it needs one root command (again
+after each add-on update), then a Firefox restart and, if it asks, enabling "voxwm" in Add-ons. The
+Firefox add-on has access to all sites, which page clicks need:
 
 ```bash
 sudo install -Dm644 ~/.local/share/voxwm/extension/voxwm-firefox.xpi "/usr/lib/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/voxwm@voxwm.local.xpi"
@@ -191,8 +197,8 @@ npm run check             # tsc + biome
 - On Sway, window, workspace, key, typing, scrolling and browser commands are tested live.
 - Scrolling (both sessions) goes to the window under the mouse pointer, not necessarily the
   focused one.
-- Page clicks work in Chromium only. Firefox has no equivalent of the debugging port for a normal
-  profile, so clicks there fall back to the vision model.
+- A click by name that matches nothing falls back to the vision model, which may click its best
+  guess without asking when the command was a fixed phrase ("click …").
 - "tab 3", addresses and searches act on the focused browser; when no browser is focused and both
   are open, voxwm picks one of them, not necessarily the one you used last. Tab names are searched
   in every open browser.
