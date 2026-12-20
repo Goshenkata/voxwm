@@ -183,3 +183,5 @@ ui:
 log:
   level: info
   # file: ~/.local/state/voxwm/daemon.log
+  journal: true             # also write to systemd-journald (`journalctl --user -t voxwm`)
+  journal_identifier: voxwm
