@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Executor, type SafetyPolicy } from "../src/actions/executor.ts";
 import { actionHandlers } from "../src/actions/handlers.ts";
 import type { Plan, PlanOrigin, Step } from "../src/actions/schema.ts";
-import type { PageControl } from "../src/browser/types.ts";
+import type { BrowserName, PageControl, TabSource } from "../src/browser/types.ts";
 import { CancelledError } from "../src/core/types.ts";
 import type { ElementLocator } from "../src/vision/locator.ts";
 import { fakeApps, fakeBrowser, fakeDesktop, TABS, windowInfo } from "./helpers.ts";
@@ -15,6 +15,8 @@ function setup(
     focusedApp?: string;
     locate?: ElementLocator["locate"];
     page?: Partial<PageControl>;
+    connected?: BrowserName[];
+    tabOverrides?: Partial<TabSource>;
   } = {},
 ) {
   const { desktop, calls } = fakeDesktop([
@@ -22,7 +24,12 @@ function setup(
     windowInfo({ id: 6, app: "kitty", title: "shell" }),
   ]);
   const { apps, launched } = fakeApps();
-  const { browser, calls: browserCalls } = fakeBrowser(TABS, options.page);
+  const { browser, calls: browserCalls } = fakeBrowser(
+    TABS,
+    options.page,
+    options.connected ?? ["firefox"],
+    options.tabOverrides,
+  );
   const questions: string[] = [];
   const notes: string[] = [];
   const executor = new Executor({
@@ -171,6 +178,91 @@ describe("Executor", () => {
     await expect(run("planner", { action: "click", target: "Nope" })).rejects.toThrow(
       /couldn't find/,
     );
+  });
+
+  it("navigates browser history via the extension when a connected browser is focused", async () => {
+    const { run, calls, browserCalls, questions, executor } = setup({
+      focusedApp: "firefox",
+      connected: ["firefox"],
+    });
+    await run("rule", { action: "history", direction: "back" });
+    await run("planner", { action: "history", direction: "forward", count: 3 });
+    expect(browserCalls).toEqual(["tab: firefox back 1", "tab: firefox forward 3"]);
+    expect(calls).toEqual([]);
+    expect(questions).toEqual([]);
+    expect(executor.describe({ action: "history", direction: "back" })).toBe("back");
+    expect(
+      executor.describe({ action: "history", direction: "forward", count: 2, browser: "firefox" }),
+    ).toBe("forward 2 pages in firefox");
+    expect(executor.describe({ action: "history", direction: "back", browser: "any" })).toBe(
+      "back in the browser",
+    );
+  });
+
+  it("falls back to alt+Left / alt+Right when a non-browser window is focused", async () => {
+    const { run, calls, browserCalls } = setup({
+      focusedApp: "code",
+      connected: ["firefox"],
+    });
+    await run("rule", { action: "history", direction: "back" });
+    await run("rule", { action: "history", direction: "forward", count: 2 });
+    expect(browserCalls).toEqual([]);
+    expect(calls).toEqual(["key: alt+Left", "key: alt+Right alt+Right"]);
+  });
+
+  it("falls back to alt+Left / alt+Right when the focused browser is disconnected or fails", async () => {
+    const disconnected = setup({ focusedApp: "firefox", connected: [] });
+    await disconnected.run("rule", { action: "history", direction: "back", count: 2 });
+    expect(disconnected.browserCalls).toEqual([]);
+    expect(disconnected.calls).toEqual(["key: alt+Left alt+Left"]);
+
+    const outdated = setup({
+      focusedApp: "firefox",
+      connected: ["firefox"],
+      tabOverrides: {
+        history: async () => {
+          throw new Error("the voxwm extension in firefox is out of date");
+        },
+      },
+    });
+    await outdated.run("rule", { action: "history", direction: "forward" });
+    expect(outdated.calls).toEqual(["key: alt+Right"]);
+  });
+
+  it("routes explicit browser/history commands to the extension even when another app is focused", async () => {
+    const { run, calls, browserCalls } = setup({
+      focusedApp: "kitty",
+      connected: ["firefox"],
+    });
+    await run("rule", { action: "history", direction: "back", browser: "firefox" });
+    await run("rule", { action: "history", direction: "forward", count: 2, browser: "any" });
+    expect(browserCalls).toEqual(["tab: firefox back 1", "tab: firefox forward 2"]);
+    expect(calls).toEqual([]);
+  });
+
+  it("fails without sending keys to another app when an explicit browser is unavailable or errors", async () => {
+    const none = setup({ focusedApp: "kitty", connected: [] });
+    await expect(
+      none.run("rule", { action: "history", direction: "back", browser: "firefox" }),
+    ).rejects.toThrow(/firefox is not connected/);
+    await expect(
+      none.run("rule", { action: "history", direction: "back", browser: "any" }),
+    ).rejects.toThrow(/no browser is connected/);
+    expect(none.calls).toEqual([]);
+
+    const broken = setup({
+      focusedApp: "kitty",
+      connected: ["firefox"],
+      tabOverrides: {
+        history: async () => {
+          throw new Error("no active tab");
+        },
+      },
+    });
+    await expect(
+      broken.run("rule", { action: "history", direction: "back", browser: "firefox" }),
+    ).rejects.toThrow(/no active tab/);
+    expect(broken.calls).toEqual([]);
   });
 
   it("never asks with confirm: never", async () => {

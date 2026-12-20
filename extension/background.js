@@ -1,9 +1,9 @@
 /**
  * voxwm browser bridge. Connects to the local `voxwm` native messaging host and answers its
- * requests: list, switch, close and open tabs, search, and (where the build has page access, i.e.
- * Firefox) list the active page's buttons, links and fields and click one by name. Page access only
- * happens when voxwm asks, only in the active tab of the focused window, and returns element names
- * only. No network requests are made.
+ * requests: list, switch, close and open tabs, search, go back and forward in the active tab's
+ * history, and (where the build has page access, i.e. Firefox) list the active page's buttons,
+ * links and fields and click one by name. Page access only happens when voxwm asks, only in the
+ * active tab of the focused window, and returns element names only. No network requests are made.
  *
  * Shared by the Chromium (MV3 service worker) and Firefox (MV2 background page) builds.
  */
@@ -185,6 +185,54 @@ function voxwmPage({ op, target, limit = 60 }) {
   return names(found)[0] ?? kind(found);
 }
 
+/** Most history steps one request may take, matching the daemon's limit. */
+const MAX_HISTORY_STEPS = 10;
+
+/**
+ * Waits for a back/forward call to be accepted, but not for a slow page to load (Firefox may
+ * resolve only once the page is shown). Rejects when the call itself fails, e.g. no history.
+ */
+function accepted(call, ms = 250) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    Promise.resolve(call).then(
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * Goes back or forward `count` pages in the focused window's active tab. Browsers queue repeated
+ * calls the way they queue repeated clicks on the back button. Stops early, without failing, when
+ * the history runs out after at least one step; returns how many steps were taken.
+ */
+async function navigateHistory({ direction, count = 1 }) {
+  if (direction !== "back" && direction !== "forward")
+    throw new Error(`unknown history direction: ${direction}`);
+  const times = Math.min(Math.max(Math.trunc(Number(count)) || 1, 1), MAX_HISTORY_STEPS);
+  const tab = await activeTab();
+  if (!tab) throw new Error("no active tab");
+  let taken = 0;
+  for (; taken < times; taken++) {
+    try {
+      await accepted(
+        direction === "back" ? api.tabs.goBack(tab.id) : api.tabs.goForward(tab.id),
+      );
+    } catch (error) {
+      if (taken === 0) throw error;
+      break;
+    }
+  }
+  return { tabId: tab.id, direction, count: taken };
+}
+
 async function inActivePage(args) {
   if (!api.scripting) throw new Error("this browser build has no page access");
   const tab = await activeTab();
@@ -223,6 +271,7 @@ const OPS = {
         : await api.tabs.update(current.id, { url });
     return describeTab(tab, tab.windowId);
   },
+  history: (args) => navigateHistory(args),
   pageElements: ({ limit }) => inActivePage({ op: "elements", limit }),
   pageClick: ({ target }) => inActivePage({ op: "click", target }),
   async search({ query }) {

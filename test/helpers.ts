@@ -6,6 +6,7 @@ import type {
   BrowserServices,
   BrowserTab,
   PageControl,
+  TabSource,
 } from "../src/browser/types.ts";
 import type { Desktop, WindowInfo, WorkspaceInfo } from "../src/desktop/types.ts";
 import type { DesktopSnapshot, ResolveContext } from "../src/intent/types.ts";
@@ -98,6 +99,7 @@ export function fakeBrowser(
   tabs: BrowserTab[] = TABS,
   page: Partial<PageControl> = {},
   connected: BrowserName[] = ["firefox"],
+  tabOverrides: Partial<TabSource> = {},
 ) {
   const calls: string[] = [];
   const record = (line: string) => async () => void calls.push(line);
@@ -112,6 +114,11 @@ export function fakeBrowser(
       close: (t) => record(`tab: close ${t.id}`)(),
       open: (b, url, newTab) => record(`tab: ${b} open ${url}${newTab ? " new" : ""}`)(),
       search: (b, q) => record(`tab: ${b} search ${q}`)(),
+      history: async (b, direction, count) => {
+        calls.push(`tab: ${b} ${direction} ${count}`);
+        return count;
+      },
+      ...tabOverrides,
     },
     page: { handles: () => false, click: async () => false, elements: async () => [], ...page },
   };

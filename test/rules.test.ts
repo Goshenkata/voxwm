@@ -81,7 +81,7 @@ describe("built-in rules", () => {
     // Built-in shortcuts.
     ["close the tab", [{ action: "key", combos: ["ctrl+w"] }]],
     ["Reload the page.", [{ action: "key", combos: ["F5"] }]],
-    ["go back", [{ action: "key", combos: ["alt+Left"] }]],
+    ["go back", [{ action: "history", direction: "back" }]],
     ["undo that", [{ action: "key", combos: ["ctrl+z"] }]],
     ["zoom in", [{ action: "key", combos: ["ctrl+plus"] }]],
     ["copy", [{ action: "key", combos: ["ctrl+c"] }]],
@@ -167,6 +167,50 @@ describe("browser rules", () => {
     expect(await steps("go to workspace 3")).toEqual([
       { action: "focus_workspace", workspace: 3 },
     ]));
+});
+
+describe("history rules", () => {
+  it.each<[string, Step[]]>([
+    ["go back", [{ action: "history", direction: "back" }]],
+    ["back", [{ action: "history", direction: "back" }]],
+    ["Go back a page.", [{ action: "history", direction: "back" }]],
+    ["go backwards", [{ action: "history", direction: "back" }]],
+    ["go back in history", [{ action: "history", direction: "back", browser: "any" }]],
+    ["go back in browser history", [{ action: "history", direction: "back", browser: "any" }]],
+    ["go back 2 pages", [{ action: "history", direction: "back", count: 2 }]],
+    ["go back two times", [{ action: "history", direction: "back", count: 2 }]],
+    ["go back twice", [{ action: "history", direction: "back", count: 2 }]],
+    ["go two pages back", [{ action: "history", direction: "back", count: 2 }]],
+    ["go back to pages", [{ action: "history", direction: "back", count: 2 }]],
+    ["go back by 3 steps", [{ action: "history", direction: "back", count: 3 }]],
+    ["go forward", [{ action: "history", direction: "forward" }]],
+    ["forward", [{ action: "history", direction: "forward" }]],
+    ["go forward a page", [{ action: "history", direction: "forward" }]],
+    ["go forward in history", [{ action: "history", direction: "forward", browser: "any" }]],
+    ["go forward 2 pages", [{ action: "history", direction: "forward", count: 2 }]],
+    ["navigate forward thrice", [{ action: "history", direction: "forward", count: 3 }]],
+    ["go back in firefox", [{ action: "history", direction: "back", browser: "firefox" }]],
+    [
+      "go back 2 pages in firefox",
+      [{ action: "history", direction: "back", count: 2, browser: "firefox" }],
+    ],
+    ["go forward in chrome", [{ action: "history", direction: "forward", browser: "chromium" }]],
+    [
+      "go back in chrome's history",
+      [{ action: "history", direction: "back", browser: "chromium" }],
+    ],
+    [
+      "go back 3 pages in the browser",
+      [{ action: "history", direction: "back", count: 3, browser: "any" }],
+    ],
+  ])("%j", async (raw, expected) => expect(await steps(raw)).toEqual(expected));
+
+  it.each([
+    "go back 50 pages", // exceeds MAX_HISTORY_STEPS
+    "go back 0 pages",
+    "go back to workspace 2",
+    "go back to", // incomplete phrase, never misparsed as count 2
+  ])("%j is left to the planner", async (raw) => expect(await steps(raw)).toBeUndefined());
 });
 
 describe("apps by role", () => {

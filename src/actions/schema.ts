@@ -4,6 +4,7 @@
  * schema here, list it in StepSchema, and add its handler in handlers.ts (the compiler insists).
  */
 import { z } from "zod";
+import { BROWSER_NAMES, HISTORY_DIRECTIONS, MAX_HISTORY_STEPS } from "../browser/types.ts";
 import { DIRECTIONS, MOUSE_BUTTONS } from "../core/types.ts";
 import { CANONICAL_COMBO_PATTERN, parseCombo } from "./keys.ts";
 
@@ -113,6 +114,26 @@ export const WebSearch = z
   .object({ action: z.literal("web_search"), query: z.string().min(1).max(200) })
   .describe("Search the web with the browser's search engine.");
 
+export const History = z
+  .object({
+    action: z.literal("history"),
+    direction: z.enum(HISTORY_DIRECTIONS),
+    count: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_HISTORY_STEPS)
+      .optional()
+      .describe("how many pages, default 1"),
+    browser: z
+      .enum([...BROWSER_NAMES, "any"])
+      .optional()
+      .describe('only when the user names a browser; "any" for "in history" or "in the browser"'),
+  })
+  .describe(
+    "Go back or forward a page in the focused window's history: the browser's tab history, or Alt+Left/Right in other apps.",
+  );
+
 export const ShowWindows = z
   .object({ action: z.literal("show_windows") })
   .describe("Show the user which windows are open on each workspace.");
@@ -219,6 +240,7 @@ export const StepSchema = z.discriminatedUnion("action", [
   SwitchSession,
   OpenUrl,
   WebSearch,
+  History,
 ]);
 
 export type Step = z.infer<typeof StepSchema>;
