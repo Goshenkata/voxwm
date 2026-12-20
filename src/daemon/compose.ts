@@ -304,6 +304,8 @@ function voiceTargetRule(t: Config["dictation"]["targets"][number]): VoiceTarget
     after: t.after.map(combo),
     ...(t.after_delay_ms !== undefined ? { afterDelayMs: t.after_delay_ms } : {}),
     cancel: t.cancel.map(combo),
+    ...(t.cancel_after_stop !== undefined ? { cancelAfterStop: t.cancel_after_stop } : {}),
+    ...(t.cancel_delay_ms !== undefined ? { cancelDelayMs: t.cancel_delay_ms } : {}),
   };
 }
 

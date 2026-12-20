@@ -36,6 +36,10 @@ export interface VoiceTarget {
   readonly afterDelayMs?: number | undefined;
   /** Pressed to throw the recording away when what you said was a command for voxwm. */
   readonly cancel: readonly KeyCombo[];
+  /** For toggle triggers: stop recording first, then press `cancel` keys (e.g. to clear text). */
+  readonly cancelAfterStop?: boolean | undefined;
+  /** Optional wait (ms) between stopping recording and pressing `cancel` keys. */
+  readonly cancelDelayMs?: number | undefined;
 }
 
 /** A configured target: which windows it applies to, and how. */
