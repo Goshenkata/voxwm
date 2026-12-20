@@ -101,8 +101,8 @@ Workspace 9 (current):
   `"voice": {"autoSubmit": true}` in `~/.claude/settings.json` Claude sends it. Start with the
   command word to control the desktop instead, "computer, go to workspace 2": voxwm presses
   Escape to throw Claude's recording away and runs the command. "stop listening" works too.
-  Claude Desktop is a quiet target for now (its dictation key isn't known): voxwm ignores speech
-  there unless it starts with the command word. Other apps go in the settings'
+  In Claude Desktop voxwm presses the composer's dictation shortcut, Ctrl+D (the app's
+  `toggle_dictation`), when you start and stop talking. Other apps go in the settings'
   `dictation.targets`, with a key to hold, a key to press at start and stop, or neither.
 
 Limits are in the settings' `integrations` section. Terminal output goes to the local Ollama

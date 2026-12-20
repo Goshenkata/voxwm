@@ -150,7 +150,13 @@ describe("dictation settings", () => {
         after: [],
         cancel: ["Escape"],
       },
-      { name: "Claude Desktop", apps: ["com.anthropic.Claude"], after: [], cancel: [] },
+      {
+        name: "Claude Desktop",
+        apps: ["com.anthropic.Claude"],
+        toggle: "ctrl+d",
+        after: [],
+        cancel: ["Escape"],
+      },
     ]);
   });
 

@@ -168,8 +168,14 @@ export const ConfigSchema = z.object({
           after: [],
           cancel: ["Escape"],
         },
-        // No dictation key known: voxwm stays quiet there unless given the command word.
-        { name: "Claude Desktop", apps: ["com.anthropic.Claude"], after: [], cancel: [] },
+        // The composer's dictation toggle (its "toggle_dictation" shortcut, mod+d).
+        {
+          name: "Claude Desktop",
+          apps: ["com.anthropic.Claude"],
+          toggle: "ctrl+d",
+          after: [],
+          cancel: ["Escape"],
+        },
       ]),
     })
     .strict()
