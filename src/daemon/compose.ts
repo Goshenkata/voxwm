@@ -5,7 +5,7 @@
 
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import pino, { type Logger } from "pino";
+import pino, { type DestinationStream, type Logger } from "pino";
 import { Executor } from "../actions/executor.ts";
 import { actionHandlers } from "../actions/handlers.ts";
 import { parseCombo } from "../actions/keys.ts";
@@ -76,7 +76,7 @@ import {
 import type { SessionMatcher, SessionProvider, SessionServices } from "../sessions/types.ts";
 import { WhisperServerTranscriber } from "../stt/whisper-server.ts";
 import { NotifySendNotifier, SilentNotifier } from "../ui/notifier.ts";
-import { createJournalSink } from "../util/journal.ts";
+import { createJournalSink, type JournalSink } from "../util/journal.ts";
 import { DisabledLocator, type ElementLocator, OllamaVisionLocator } from "../vision/locator.ts";
 import { VoxDaemon } from "./daemon.ts";
 
@@ -91,24 +91,70 @@ export interface LoggerHandle {
   close(): Promise<void>;
 }
 
-export async function createLogger(config: Config, foreground: boolean): Promise<LoggerHandle> {
+export interface LoggerDeps {
+  readonly createJournal?: (identifier: string) => JournalSink;
+  readonly stateDir?: () => string;
+  readonly stderr?: DestinationStream;
+}
+
+function closeFileDest(dest: ReturnType<typeof pino.destination>): Promise<void> {
+  return new Promise<void>((resolve) => {
+    try {
+      dest.flushSync();
+    } catch {
+      // Ignore flush errors during shutdown.
+    }
+    const timer = setTimeout(resolve, 250);
+    dest.once("close", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    dest.end();
+  });
+}
+
+export async function createLogger(
+  config: Config,
+  foreground: boolean,
+  deps: LoggerDeps = {},
+): Promise<LoggerHandle> {
   if (foreground) {
-    return { log: pino({ level: config.log.level }, pino.destination(2)), close: async () => {} };
+    return {
+      log: pino({ level: config.log.level }, deps.stderr ?? pino.destination(2)),
+      close: async () => {},
+    };
   }
-  const file = config.log.file ?? join(paths.stateDir(), "daemon.log");
-  await mkdir(join(file, ".."), { recursive: true });
-  const fileDest = pino.destination({ dest: file, mkdir: true, sync: false });
-  if (!config.log.journal) {
-    return { log: pino({ level: config.log.level }, fileDest), close: async () => {} };
+  const openFile = async (file: string) => {
+    await mkdir(join(file, ".."), { recursive: true });
+    return pino.destination({ dest: file, mkdir: true, sync: false });
+  };
+  if (config.log.journal) {
+    const journal = (deps.createJournal ?? ((identifier) => createJournalSink({ identifier })))(
+      config.log.journal_identifier,
+    );
+    if (!config.log.file) {
+      return {
+        log: pino({ level: config.log.level }, journal.stream),
+        close: () => journal.close(),
+      };
+    }
+    const fileDest = await openFile(config.log.file);
+    const stream = pino.multistream([
+      { level: config.log.level, stream: fileDest },
+      { level: config.log.level, stream: journal.stream },
+    ]);
+    return {
+      log: pino({ level: config.log.level }, stream),
+      close: async () => {
+        await Promise.all([closeFileDest(fileDest), journal.close()]);
+      },
+    };
   }
-  const journal = createJournalSink({ identifier: config.log.journal_identifier });
-  const stream = pino.multistream([
-    { level: config.log.level, stream: fileDest },
-    { level: config.log.level, stream: journal.stream },
-  ]);
+  const file = config.log.file ?? join((deps.stateDir ?? (() => paths.stateDir()))(), "daemon.log");
+  const fileDest = await openFile(file);
   return {
-    log: pino({ level: config.log.level }, stream),
-    close: () => journal.close(),
+    log: pino({ level: config.log.level }, fileDest),
+    close: () => closeFileDest(fileDest),
   };
 }
 
@@ -379,6 +425,9 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
       url: config.whisper.url,
       language: config.whisper.language,
       prompt: config.whisper.prompt,
+      beamSize: config.whisper.beam_size,
+      suppressNonSpeech: config.whisper.suppress_non_speech,
+      noSpeechThreshold: config.whisper.no_speech_threshold,
       timeoutMs: config.whisper.timeout_ms,
     }),
     notifier: config.ui.notify ? new NotifySendNotifier() : new SilentNotifier(),

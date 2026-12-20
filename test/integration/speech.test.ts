@@ -81,6 +81,9 @@ describe.runIf(enabled)("speech end to end", () => {
       url: config.whisper.url,
       language: config.whisper.language,
       prompt: config.whisper.prompt,
+      beamSize: config.whisper.beam_size,
+      suppressNonSpeech: config.whisper.suppress_non_speech,
+      noSpeechThreshold: config.whisper.no_speech_threshold,
       timeoutMs: config.whisper.timeout_ms,
     });
   });

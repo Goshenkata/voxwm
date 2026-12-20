@@ -43,6 +43,10 @@ export interface ExecutorDeps {
   readonly launchWaitMs?: number;
 }
 
+export interface ExecuteHooks {
+  readonly onStepError?: (step: Step, error: unknown) => void;
+}
+
 export class Executor {
   readonly #deps: ExecutorDeps;
 
@@ -54,7 +58,7 @@ export class Executor {
     return this.#handler(step).describe(step);
   }
 
-  async execute(plan: Plan, signal: AbortSignal): Promise<void> {
+  async execute(plan: Plan, signal: AbortSignal, hooks?: ExecuteHooks): Promise<void> {
     const {
       desktop,
       apps,
@@ -96,8 +100,15 @@ export class Executor {
         launchWaitMs: this.#deps.launchWaitMs ?? LAUNCH_WAIT_MS,
       };
       onStep?.(description);
-      if (!handler.gatesItself) await gate();
-      await handler.run(step, context);
+      try {
+        if (!handler.gatesItself) await gate();
+        await handler.run(step, context);
+      } catch (error) {
+        if (!signal.aborted && !(error instanceof CancelledError)) {
+          hooks?.onStepError?.(step, error);
+        }
+        throw error;
+      }
     }
   }
 

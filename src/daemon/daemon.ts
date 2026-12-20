@@ -2,6 +2,7 @@
  * The daemon: owns the microphone, turns speech into commands and runs them, and reports what it
  * is doing. While a command runs it keeps listening, so "stop" and "yes"/"no" still get through.
  */
+import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { Logger } from "pino";
 import type { Executor } from "../actions/executor.ts";
@@ -30,7 +31,19 @@ import { Handoff } from "./handoff.ts";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
 
-import { type LoopResult, type ResumeState, runRounds } from "./rounds.ts";
+import { type LoopResult, type ResumeState, type RoundRecord, runRounds } from "./rounds.ts";
+
+function newRequestId(): string {
+  return randomBytes(3).toString("hex");
+}
+
+function lastCheck(rounds: readonly RoundRecord[]): string | undefined {
+  for (let i = rounds.length - 1; i >= 0; i--) {
+    const check = rounds[i]?.check;
+    if (check) return check;
+  }
+  return undefined;
+}
 
 export interface DaemonDeps {
   readonly config: Config;
@@ -214,7 +227,7 @@ export class VoxDaemon implements ControlTarget {
       this.#deps.log.debug({ ms: event.durationMs }, "utterance");
       const handoff = this.#takeHandoff();
       this.#transcriptions = this.#transcriptions
-        .then(() => this.#transcribe(event.audio, handoff))
+        .then(() => this.#transcribe(event.audio, event.durationMs, handoff))
         .catch((error) => this.#deps.log.error({ err: error }, "utterance failed"));
     }
   }
@@ -264,28 +277,39 @@ export class VoxDaemon implements ControlTarget {
     return handoff;
   }
 
-  #handoffFailed(error: unknown): void {
-    this.#deps.log.error({ err: error }, "hand-off failed");
+  #handoffFailed(error: unknown, log: Logger = this.#deps.log): void {
+    log.error({ err: error }, "hand-off failed");
     this.#fail(`dictation: ${errorMessage(error)}`);
   }
 
-  async #transcribe(audio: Float32Array, handoff?: Promise<Handoff | undefined>): Promise<void> {
+  #requestLogger(): Logger {
+    return this.#deps.log.child({ req: newRequestId() });
+  }
+
+  async #transcribe(
+    audio: Float32Array,
+    audioMs: number,
+    handoff?: Promise<Handoff | undefined>,
+  ): Promise<void> {
     if (!this.#job && !this.#confirmation) this.#setStatus("transcribing");
+    const log = this.#requestLogger();
     let raw: string;
     const started = performance.now();
     try {
       raw = await this.#deps.transcriber.transcribe(audio);
     } catch (error) {
+      log.warn({ error: errorMessage(error), audioMs }, "transcription failed");
       // The app recorded it too: let it have it rather than leave it recording.
-      await (await handoff)?.finish().catch((e) => this.#handoffFailed(e));
+      await (await handoff)?.finish().catch((e) => this.#handoffFailed(e, log));
       this.#fail(`speech recognition: ${errorMessage(error)}`);
       return;
     }
     const utterance = toUtterance(raw, this.#commandWord);
-    this.#deps.log.info(
+    log.info(
       {
         raw,
         addressed: Boolean(utterance.addressed),
+        audioMs,
         ms: Math.round(performance.now() - started),
       },
       "heard",
@@ -295,21 +319,21 @@ export class VoxDaemon implements ControlTarget {
       // The app heard it too. A command for voxwm ("computer, …", "stop listening") throws the
       // app's recording away; anything else is the app's to send.
       if (!utterance.addressed && !this.#isControl(utterance)) {
-        await app.finish().catch((error) => this.#handoffFailed(error));
-        this.#deps.log.info({ target: app.target.name }, "handoff finished");
+        await app.finish().catch((error) => this.#handoffFailed(error, log));
+        log.info({ target: app.target.name }, "handoff finished");
         this.#settle(app.target.trigger ? `sent to ${app.target.name}` : undefined);
         return;
       }
-      await app.cancel().catch((error) => this.#handoffFailed(error));
-      this.#deps.log.info({ target: app.target.name }, "handoff cancelled");
+      await app.cancel().catch((error) => this.#handoffFailed(error, log));
+      log.info({ target: app.target.name }, "handoff cancelled");
     }
     if (isNoise(utterance)) {
-      this.#deps.log.debug({ raw }, "ignored noise");
+      log.info({ raw }, "ignored noise");
       if (!this.#job && !this.#confirmation) this.#settle();
       return;
     }
     // Commands run in the background, so the next utterance ("stop") is heard meanwhile.
-    void this.#handleUtterance(utterance);
+    void this.#handleUtterance(utterance, log);
   }
 
   /** Acts on one utterance and resolves with a short account of what happened. */
@@ -326,7 +350,10 @@ export class VoxDaemon implements ControlTarget {
     );
   }
 
-  async #handleUtterance(utterance: Utterance): Promise<string> {
+  async #handleUtterance(
+    utterance: Utterance,
+    log: Logger = this.#requestLogger(),
+  ): Promise<string> {
     const control = matchControl(utterance);
     if (control && this.#isControl(utterance)) return this.#control(control);
     if (this.#confirmation) return "waiting for yes or no";
@@ -334,7 +361,7 @@ export class VoxDaemon implements ControlTarget {
       this.#flash(`busy, ignored "${utterance.text}"`);
       return "busy";
     }
-    return this.#runCommand(utterance);
+    return this.#runCommand(utterance, log);
   }
 
   #control(command: Exclude<ControlCommand, "resume">): string {
@@ -356,12 +383,13 @@ export class VoxDaemon implements ControlTarget {
     }
   }
 
-  async #runCommand(utterance: Utterance): Promise<string> {
+  async #runCommand(utterance: Utterance, log: Logger): Promise<string> {
     const job = new AbortController();
     this.#job = job;
-    const { config, desktop, router, apps, browser, sessions, editors, view, log } = this.#deps;
+    const { config, desktop, router, apps, browser, sessions, editors, view } = this.#deps;
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
+    let latestCheck: string | undefined;
     try {
       this.#setStatus("thinking", utterance.text);
       const snapshot = lazySnapshot(desktop.wm, job.signal);
@@ -387,6 +415,7 @@ export class VoxDaemon implements ControlTarget {
         }
         request = unfinished.utterance;
         resume = unfinished.resume;
+        latestCheck = lastCheck(resume.rounds);
         log.info({ request: request.raw, rounds: resume.rounds.length }, "resuming");
       }
       if (intent.kind === "ignore") {
@@ -422,12 +451,16 @@ export class VoxDaemon implements ControlTarget {
             log.info({ origin: plan.origin, steps: plan.steps, round, resolveMs }, "running");
             this.#setStatus("acting", summary);
           },
+          onStepError: (step, error, round) => {
+            log.warn({ action: step.action, error: errorMessage(error), round }, "step failed");
+          },
           onRound: (record) => {
+            if (record.check) latestCheck = record.check;
             if (record.check || record.error || record.verify) log.info(record, "round checked");
           },
         },
       );
-      if (result.outcome !== "done") return this.#unfinishedRequest(request, result);
+      if (result.outcome !== "done") return this.#unfinishedRequest(request, result, log);
       const summary = result.plans
         .filter((p) => p.steps.length > 0)
         .map((p) => this.#summarize(p))
@@ -441,7 +474,14 @@ export class VoxDaemon implements ControlTarget {
         this.#settle("cancelled");
         return "cancelled";
       }
-      log.warn({ err: error, text: utterance.text }, "command failed");
+      log.warn(
+        {
+          error: errorMessage(error),
+          text: utterance.text,
+          ...(latestCheck ? { check: latestCheck } : {}),
+        },
+        "command failed",
+      );
       this.#fail(errorMessage(error));
       return `failed: ${errorMessage(error)}`;
     } finally {
@@ -450,8 +490,8 @@ export class VoxDaemon implements ControlTarget {
   }
 
   /** A request stopped before it was done: keep it for "keep going", and say what's left. */
-  #unfinishedRequest(utterance: Utterance, result: LoopResult): string {
-    const { config, log } = this.#deps;
+  #unfinishedRequest(utterance: Utterance, result: LoopResult, log: Logger): string {
+    const { config } = this.#deps;
     if (result.rounds.length > 0) {
       this.#unfinished = {
         utterance,
@@ -469,7 +509,18 @@ export class VoxDaemon implements ControlTarget {
     }
     const { outcome, remaining, rounds } = result;
     const reason = result.reason.replace(/[.!\s]+$/, "");
-    log.warn({ request: utterance.raw, outcome, reason, remaining, rounds }, "not finished");
+    const check = lastCheck(rounds);
+    log.warn(
+      {
+        request: utterance.raw,
+        outcome,
+        reason,
+        ...(remaining ? { remaining } : {}),
+        ...(check ? { check } : {}),
+        rounds: rounds.length,
+      },
+      "not finished",
+    );
     const left = remaining ? ` Left to do: ${remaining}.` : "";
     this.#setStatus("error", `not finished: ${reason}`);
     if (config.ui.notify) {

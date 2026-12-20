@@ -5,9 +5,12 @@
 whisper:
   url: http://127.0.0.1:8178
   language: en
-  # Words you say, spelled the way Whisper should write them (a word list, not instructions).
-  # Add the apps and tools you use; it is limited to about 200 tokens.
-  prompt: "Arch Linux, Sway, i3, Waybar, kitty, Alacritty, Firefox, Chromium, Antigravity, agy, Neovim, nvim, VS Code, JetBrains, Spotify, terminal, workspace, scratchpad, floating, fullscreen, pacman, yay, sudo, systemctl, modprobe, uinput, ydotool, wtype, PipeWire, Ollama, Gemma, Whisper, GitHub, git commit, npm, Node, TypeScript, Python, Docker, grep, ssh, localhost, nvidia-smi, YouTube, Ctrl, Super, Shift, Enter."
+  # Spelling/style context hint (recent-context text, max ~224 tokens — not instructions).
+  # Natural sentences with your terms beat a bare word list (8.7% vs 9.9% WER on 144 clips).
+  prompt: "Voice commands for my Arch Linux desktop with Sway and i3. I switch workspaces and open kitty, Alacritty, Firefox, Chromium, VS Code, Neovim and Spotify. I run sudo pacman -Syu, yay, systemctl, git commit, npm test and nvidia-smi, and I talk about Ollama, Gemma, Qwen, Whisper, Claude Code, Antigravity, Opus 5.5, ydotool, wtype, Waybar, GitHub, TypeScript and YouTube."
+  # beam_size: 5              # unset = greedy (faster, better on noisy audio; 5 helps clean speech)
+  suppress_non_speech: false  # true sends suppress_nst=true to suppress non-speech tokens
+  # no_speech_threshold: 0.6  # optional no_speech_thold (0..1) for treating a segment as silence
   timeout_ms: 15000
 
 # Ollama, used by the planner and for finding things on screen.
@@ -39,7 +42,7 @@ vad:
   model: ~/.local/share/voxwm/models/silero_vad_16k_op15.onnx
   threshold: 0.5
   min_speech_ms: 200
-  min_silence_ms: 500     # raise if pauses cut you off mid-sentence
+  min_silence_ms: 900     # raise if pauses cut you off mid-sentence
   pre_roll_ms: 300
   post_roll_ms: 150
   max_utterance_ms: 15000
@@ -217,6 +220,6 @@ ui:
 
 log:
   level: info
-  # file: ~/.local/state/voxwm/daemon.log
-  journal: true             # also write to systemd-journald (`journalctl --user -t voxwm`)
+  journal: true             # write to systemd-journald (`journalctl --user -t voxwm`)
   journal_identifier: voxwm
+  # file: ~/.local/state/voxwm/daemon.log  # optional; only written when set or when journal is false

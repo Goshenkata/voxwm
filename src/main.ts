@@ -30,7 +30,9 @@ async function startDaemon(): Promise<void> {
       if (!(error instanceof NotRunningError)) throw error;
     }
   }
-  throw new Error("the daemon did not start; see ~/.local/state/voxwm/daemon.log");
+  throw new Error(
+    "the daemon did not start; see `journalctl --user -t voxwm` (or ~/.local/state/voxwm/daemon.log if log.journal is false)",
+  );
 }
 
 async function send(message: Exclude<Request, { cmd: "subscribe" }>, autostart = false) {

@@ -214,8 +214,11 @@ voxwm vscode install [--code <cmd>] [--extensions-dir <dir>]   pack the companio
 
 `~/.config/voxwm/config.yaml`, created from [config.example.yaml](config.example.yaml) on first
 run. Servers and models are only set there; nothing is hardcoded. Run `voxwm restart` after editing.
-Logs go to `~/.local/state/voxwm/daemon.log` and (with `log.journal: true`, the default) to
-systemd-journald: `journalctl --user -t voxwm -f` (or `journalctl --user -t voxwm --since "5 min ago"`).
+Logs go to systemd-journald by default (`log.journal: true`): `journalctl --user -t voxwm -f`
+(or `journalctl --user -t voxwm --since "5 min ago"`). Every line of a request carries a short `req`
+id, so `journalctl --user -t voxwm | grep req=<id>` shows one request end to end. Set `log.file`
+(or set `log.journal: false` to default to `~/.local/state/voxwm/daemon.log`) if you also want a
+log file.
 
 ## Setup
 
@@ -340,6 +343,15 @@ The word list helps both; turbo also gets more of the words the list doesn't nam
 long prompt sometimes runs words together ("TypeAlarmableGemma4"). Several remaining misses are the
 synthesized voices mispronouncing words (RHVoice says "jithub"), so real speech may score
 differently.
+
+Whisper's `whisper.prompt` is a spelling and style hint (recent-context text, up to ~224 tokens),
+not instructions. On 144 clean and noisy clips (36 desktop commands × RHVoice `slt` and
+`espeak-ng`), a natural sentence containing your terms beat a bare word list and no prompt
+(8.67% WER and 102/144 exact vs 9.89% / 98 for the word list and 13.67% / 84 with no prompt;
+greedy decoding at 116 ms median also beat `beam_size: 5` on noisy clips, 10.22% vs 11.78% WER,
+though `beam_size: 5` improved clean clips slightly from 7.11% to 6.44%). Note that text dictated
+into Claude Code or Claude Desktop comes from Claude's own (cloud) dictation, not from local
+Whisper.
 
 ## Code layout
 
