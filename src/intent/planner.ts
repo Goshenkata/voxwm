@@ -54,6 +54,9 @@ const EXAMPLES = `Examples:
 "open a terminal on the right and run htop" -> {"steps":[{"action":"launch","app":"terminal","place":"right"},{"action":"type","text":"htop","submit":true}]}
 "open firefox with a terminal on the right and open vim in it" -> {"steps":[{"action":"launch","app":"browser"},{"action":"launch","app":"terminal","place":"right"},{"action":"type","text":"nvim","submit":true}]}
 "close the terminal" -> {"steps":[{"action":"window","op":"close","window":"terminal"}]}
+"make the browser a lot bigger" -> {"steps":[{"action":"resize","change":"grow","dimension":"size","amount":20,"window":"browser"}]}
+"give the terminal most of the screen" -> {"steps":[{"action":"resize","change":"set","dimension":"size","amount":75,"window":"terminal"}]}
+"split the screen evenly between them" (two windows side by side) -> {"steps":[{"action":"resize","change":"set","dimension":"width","amount":50}]}
 "quit vim without saving", with a terminal running nvim -> {"steps":[{"action":"key","combos":["Escape"]},{"action":"type","text":":q!","submit":true}]}
 "put firefox and the terminal side by side on workspace 3" -> {"steps":[{"action":"move_to_workspace","workspace":3,"window":"firefox"},{"action":"move_to_workspace","workspace":3,"window":"terminal","follow":true}]}
 "play some jazz on youtube" -> {"steps":[{"action":"open_url","url":"https://www.youtube.com/results?search_query=jazz","new_tab":false}],"done":false,"next":"click the first jazz video"}

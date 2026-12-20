@@ -84,6 +84,10 @@ Workspace 9 (current):
   kitty "~" (left)
 ```
 
+- **Every window:** position, share of the screen ("40% wide"), tabbed/stacked group, floating.
+  Resize by voice: "make this bigger", "make firefox smaller", "make it wider by 20 percent",
+  "make the terminal 30 percent wide", "make this take up 70 percent of the screen" (instant),
+  or "give the browser most of the screen" (AI).
 - **Browser:** each window's tabs (12 at most), and the focused page's buttons and links (40).
 - **kitty:** the working directory, the running command, or at the prompt the last command, its
   exit code and the last 10 lines of its output (3 for terminals not in front). Full-screen

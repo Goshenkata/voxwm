@@ -30,8 +30,8 @@ describe("describeWindows", () => {
     expect(text).toBe(
       [
         "Workspace 1 (current):",
-        '  kitty "~" (left)',
-        '  firefox "GitHub" (right, focused)',
+        '  kitty "~" (left, 50% wide)',
+        '  firefox "GitHub" (right, 50% wide, focused)',
         "Workspace 2:",
         '  kitty "btop" (full)',
         "Workspace music: empty",

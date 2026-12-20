@@ -107,11 +107,22 @@ export const ShowWindows = z
 export const Resize = z
   .object({
     action: z.literal("resize"),
-    change: z.enum(["grow", "shrink"]),
-    dimension: z.enum(["width", "height"]),
-    amount: z.number().int().min(1).max(50).optional().describe("percent of the screen"),
+    change: z.enum(["grow", "shrink", "set"]).describe("set: make it `amount` percent"),
+    dimension: z
+      .enum(["width", "height", "size"])
+      .describe("size: along its split (width side by side, height when stacked)"),
+    amount: z
+      .number()
+      .int()
+      .min(1)
+      .max(95)
+      .optional()
+      .describe(
+        "percent of the screen: how much to grow or shrink (default 10), or the size to set",
+      ),
+    window: TargetWindow,
   })
-  .describe("Resize the focused window.");
+  .describe("Resize a window; its tiled neighbours give or take the space. 'bigger' is grow size.");
 
 export const PLACES = ["right", "left", "below", "above"] as const;
 

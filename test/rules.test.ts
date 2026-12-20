@@ -200,3 +200,30 @@ describe("programs inside a terminal", () => {
     ]);
   });
 });
+
+describe("resizing", () => {
+  it.each([
+    ["make it bigger", [{ action: "resize", change: "grow", dimension: "size" }]],
+    ["make this one smaller", [{ action: "resize", change: "shrink", dimension: "size" }]],
+    [
+      "make it wider by 20 percent",
+      [{ action: "resize", change: "grow", dimension: "width", amount: 20 }],
+    ],
+    [
+      "make the terminal bigger",
+      [{ action: "resize", change: "grow", dimension: "size", window: "kitty" }],
+    ],
+    [
+      "make the terminal 30 percent wide",
+      [{ action: "resize", change: "set", dimension: "width", amount: 30, window: "kitty" }],
+    ],
+    [
+      "make this take up 70 percent of the screen",
+      [{ action: "resize", change: "set", dimension: "size", amount: 70 }],
+    ],
+    [
+      "resize it to 40 percent tall",
+      [{ action: "resize", change: "set", dimension: "height", amount: 40 }],
+    ],
+  ])("%j", async (raw, expected) => expect(await steps(raw)).toEqual(expected));
+});

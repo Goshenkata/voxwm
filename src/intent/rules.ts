@@ -200,8 +200,11 @@ const WINDOW_PHRASES: readonly [RegExp, WindowOp][] = [
 ];
 
 const RESIZE: Readonly<
-  Record<string, { change: "grow" | "shrink"; dimension: "width" | "height" }>
+  Record<string, { change: "grow" | "shrink"; dimension: "width" | "height" | "size" }>
 > = {
+  bigger: { change: "grow", dimension: "size" },
+  larger: { change: "grow", dimension: "size" },
+  smaller: { change: "shrink", dimension: "size" },
   wider: { change: "grow", dimension: "width" },
   narrower: { change: "shrink", dimension: "width" },
   taller: { change: "grow", dimension: "height" },
@@ -322,13 +325,32 @@ export const BUILTIN_RULES: readonly Rule[] = [
   ),
   {
     id: "resize",
-    pattern: /^make (?:it|this|the window) (wider|narrower|taller|shorter)(?: by (\w+))?$/,
-    build: (m, u) => {
-      const resize = RESIZE[m[1] ?? ""];
-      const amount = m[2] ? parseNumber(m[2]) : undefined;
-      return resize
-        ? plan(u, { action: "resize", ...resize, ...(amount ? { amount } : {}) })
+    pattern:
+      /^make (.+?) (wider|narrower|taller|shorter|bigger|larger|smaller)(?: by (\w+)(?: percent)?)?$/,
+    build: async (m, u, ctx) => {
+      const resize = RESIZE[m[2] ?? ""];
+      const amount = m[3] ? parseNumber(m[3]) : undefined;
+      const target = resize && (await windowTarget(m[1], ctx));
+      return target
+        ? plan(u, { action: "resize", ...resize, ...target, ...(amount ? { amount } : {}) })
         : undefined;
+    },
+  },
+  {
+    id: "resize:set",
+    pattern:
+      /^(?:make|resize|set) (.+?) (?:to )?(?:take (?:up )?)?(\w+) percent(?: (wide|tall|of the (?:screen|space|width|height)))?$/,
+    build: async (m, u, ctx) => {
+      const amount = parseNumber(m[2] ?? "");
+      if (!amount || amount < 1 || amount > 95) return undefined;
+      const target = await windowTarget(m[1], ctx);
+      const dimension =
+        m[3] === "tall" || m[3]?.endsWith("height")
+          ? "height"
+          : m[3] === "wide" || m[3]?.endsWith("width")
+            ? "width"
+            : "size";
+      return target && plan(u, { action: "resize", change: "set", dimension, amount, ...target });
     },
   },
   {

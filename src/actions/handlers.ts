@@ -190,10 +190,28 @@ export const actionHandlers: ActionHandlers = {
   },
 
   resize: {
-    describe: (s) => `${s.change} ${s.dimension}`,
+    describe: (s) =>
+      s.change === "set"
+        ? `make ${windowLabel(s.window)} ${s.amount ?? 50}% ${s.dimension === "height" ? "tall" : "wide"}`
+        : `${s.change === "grow" ? "enlarge" : "shrink"} ${windowLabel(s.window)}${s.dimension === "size" ? "" : ` ${s.dimension}`}`,
     risk: safe,
-    run: (s, c) =>
-      c.desktop.wm.command(wmCommands.resize(s.change, s.dimension, s.amount ?? 10), c.signal),
+    run: async (s, c) => {
+      const id = await targetId(s.window, c);
+      const windows = (await c.snapshot()).windows;
+      const window = windows.find((w) => (id === undefined ? w.focused : w.id === id));
+      // In a stacked (top/bottom) split "bigger" means taller; otherwise wider.
+      const dimension =
+        s.dimension === "size"
+          ? window?.container === "splitv"
+            ? "height"
+            : "width"
+          : s.dimension;
+      const command =
+        s.change === "set"
+          ? wmCommands.resizeSet(dimension, s.amount ?? 50)
+          : wmCommands.resize(s.change, dimension, s.amount ?? 10);
+      await c.desktop.wm.command(onWindow(id, command), c.signal);
+    },
   },
 
   launch: {

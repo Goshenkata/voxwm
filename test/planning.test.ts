@@ -207,3 +207,27 @@ describe("rounds", () => {
     expect(await runRounds(plan("a", true), utterance, deps, signal())).toHaveLength(MAX_ROUNDS);
   });
 });
+
+describe("window sizes in the view", () => {
+  it("says how much of the space each tiled window takes", async () => {
+    const { sizeOf } = await import("../src/intent/describe.ts");
+    const left = windowInfo({
+      id: 1,
+      app: "firefox",
+      rect: { x: 0, y: 0, width: 1200, height: 1000 },
+    });
+    const right = windowInfo({
+      id: 2,
+      app: "kitty",
+      rect: { x: 1200, y: 0, width: 800, height: 500 },
+    });
+    const below = windowInfo({
+      id: 3,
+      app: "kitty",
+      rect: { x: 1200, y: 500, width: 800, height: 500 },
+    });
+    expect(sizeOf(left, [left, right, below])).toEqual(["60% wide"]);
+    expect(sizeOf(right, [left, right, below])).toEqual(["40% wide", "50% tall"]);
+    expect(sizeOf(left, [left])).toEqual([]);
+  });
+});

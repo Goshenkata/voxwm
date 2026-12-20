@@ -38,6 +38,8 @@ export const wmCommands = {
     place === "right" || place === "left" ? "split horizontal" : "split vertical",
   resize: (change: "grow" | "shrink", dimension: "width" | "height", percent: number) =>
     `resize ${change} ${dimension} ${percent} px or ${percent} ppt`,
+  resizeSet: (dimension: "width" | "height", percent: number) =>
+    `resize set ${dimension} ${percent} ppt`,
   window: (op: WindowOp): string => WINDOW_OPS[op],
 };
 

@@ -27,6 +27,20 @@ export function positionOf(window: WindowInfo, all: readonly WindowInfo[]): stri
   return [vertical, horizontal].filter(Boolean).join(" ") || "middle";
 }
 
+/** "40% wide", "30% tall": its share of the space its workspace's tiled windows fill. */
+export function sizeOf(window: WindowInfo, all: readonly WindowInfo[]): string[] {
+  if (all.length <= 1) return [];
+  const width =
+    Math.max(...all.map((w) => w.rect.x + w.rect.width)) - Math.min(...all.map((w) => w.rect.x));
+  const height =
+    Math.max(...all.map((w) => w.rect.y + w.rect.height)) - Math.min(...all.map((w) => w.rect.y));
+  const share = (part: number, whole: number) =>
+    whole > 0 ? Math.round((part / whole) * 100) : 100;
+  const wide = share(window.rect.width, width);
+  const tall = share(window.rect.height, height);
+  return [...(wide < 95 ? [`${wide}% wide`] : []), ...(tall < 95 ? [`${tall}% tall`] : [])];
+}
+
 /** Windows on one workspace, left to right, top to bottom. */
 function windowsOn(workspace: string, windows: readonly WindowInfo[]): WindowInfo[] {
   return windows
@@ -37,7 +51,9 @@ function windowsOn(workspace: string, windows: readonly WindowInfo[]): WindowInf
 function line(window: WindowInfo, siblings: readonly WindowInfo[]): string {
   const title = window.title.length > 50 ? `${window.title.slice(0, 49)}…` : window.title;
   const tags = [
-    window.floating ? "floating" : positionOf(window, siblings),
+    ...(window.floating
+      ? ["floating"]
+      : [positionOf(window, siblings), ...sizeOf(window, siblings)]),
     ...(window.container === "tabbed" || window.container === "stacked"
       ? [`in a ${window.container} group`]
       : []),
