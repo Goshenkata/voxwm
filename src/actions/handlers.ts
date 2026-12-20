@@ -10,7 +10,13 @@ import {
   normalizeUrl,
   pickBrowser,
 } from "../browser/actions.ts";
-import { type BrowserServices, browserOfApp, type HistoryDirection } from "../browser/types.ts";
+import {
+  type BrowserServices,
+  browserOfApp,
+  type HistoryDirection,
+  MediaError,
+  type MediaOp,
+} from "../browser/types.ts";
 import { CancelledError } from "../core/types.ts";
 import type { Desktop, WindowInfo } from "../desktop/types.ts";
 import { onWindow, wmCommands } from "../desktop/wm-commands.ts";
@@ -85,6 +91,17 @@ const isEnter = (combo: KeyCombo) => combo.modifiers.length === 0 && combo.key =
 const HISTORY_KEYS: Readonly<Record<HistoryDirection, KeyCombo>> = {
   back: { modifiers: ["alt"], key: "Left" },
   forward: { modifiers: ["alt"], key: "Right" },
+};
+
+/** What the media action presses when no page has media to act on: the system media keys. */
+const SYSTEM_MEDIA_KEYS: Readonly<Record<Exclude<MediaOp, "seek">, string>> = {
+  play: "XF86AudioPlay",
+  pause: "XF86AudioPause",
+  toggle: "XF86AudioPlay",
+  next: "XF86AudioNext",
+  previous: "XF86AudioPrev",
+  mute: "XF86AudioMute",
+  unmute: "XF86AudioMute",
 };
 const inTerminal = (context: RiskContext) =>
   context.focused !== undefined && context.isTerminal(context.focused.app);
@@ -395,6 +412,33 @@ export const actionHandlers: ActionHandlers = {
         Array.from({ length: count }, () => key),
         c.signal,
       );
+    },
+  },
+
+  media: {
+    describe: (s) =>
+      s.op === "seek" ? `seek ${(s.seconds ?? 0) > 0 ? "+" : ""}${s.seconds ?? 0} s` : s.op,
+    risk: safe,
+    run: async (s, c) => {
+      if (s.op === "seek" && !s.seconds) throw new Error("seek needs a number of seconds");
+      const focused = (await c.snapshot()).focused;
+      const name = focused && browserOfApp(focused.app);
+      if (name && c.browser.media.handles(name)) {
+        try {
+          const outcome = await c.browser.media.command(name, s.op, s.seconds, c.signal);
+          if (outcome === "done") return;
+          if (outcome === "no-handler" && (s.op === "next" || s.op === "previous")) {
+            // The page's own player keys (YouTube's Shift+N), since it set no media session handler.
+            await c.desktop.keyboard.press([c.browser.media.keys[s.op]], c.signal);
+            return;
+          }
+        } catch (error) {
+          // A refusal (blocked autoplay) is the answer; an unreachable page falls back to the keys.
+          if (c.signal.aborted || error instanceof MediaError) throw error;
+        }
+      }
+      if (s.op === "seek") throw new Error("there is no video or audio to seek in");
+      await c.desktop.keyboard.press([{ modifiers: [], key: SYSTEM_MEDIA_KEYS[s.op] }], c.signal);
     },
   },
 

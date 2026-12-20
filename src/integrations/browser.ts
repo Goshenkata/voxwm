@@ -2,6 +2,7 @@
  * Browser windows: their tabs (through the voxwm extension) and, for the focused one, the page's
  * buttons, links and fields, so the planner can switch to a tab or click by name.
  */
+import { mediaLine } from "../browser/media.ts";
 import { type BrowserServices, type BrowserTab, browserOfApp, hostOf } from "../browser/types.ts";
 import type { WindowInfo } from "../desktop/types.ts";
 import { clip, type ViewRequest, type WindowIntegration } from "./types.ts";
@@ -76,7 +77,11 @@ export class BrowserIntegration implements WindowIntegration {
     const mine = windows.filter((w) => browserOfApp(w.app) !== undefined);
     if (mine.length === 0) return new Map();
     const focusedBrowser = focused ? browserOfApp(focused.app) : undefined;
-    const { tabs, page } = this.#browser;
+    const { tabs, page, media } = this.#browser;
+    const mediaState =
+      focusedBrowser && media.handles(focusedBrowser)
+        ? media.state(focusedBrowser, signal).catch(() => undefined)
+        : undefined;
     const [all, items] = await Promise.all([
       tabs.tabs(signal).catch(() => []),
       focusedBrowser && page.handles(focusedBrowser)
@@ -97,6 +102,9 @@ export class BrowserIntegration implements WindowIntegration {
       const page = items.slice(0, pageItems).map(pageLine);
       lines.set(focused.id, [...(lines.get(focused.id) ?? []), ...page]);
     }
+    const state = await mediaState;
+    const line = state && mediaLine(state);
+    if (focused && line) lines.set(focused.id, [...(lines.get(focused.id) ?? []), line]);
     return lines;
   }
 }

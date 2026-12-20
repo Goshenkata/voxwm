@@ -5,7 +5,12 @@
  */
 import { formatCombo, parseComboSequence } from "../actions/keys.ts";
 import type { Plan, Step, WindowOp } from "../actions/schema.ts";
-import { type BrowserName, MAX_HISTORY_STEPS } from "../browser/types.ts";
+import {
+  type BrowserName,
+  MAX_HISTORY_STEPS,
+  MAX_SEEK_SECONDS,
+  type MediaOp,
+} from "../browser/types.ts";
 import type { Direction } from "../core/types.ts";
 import type { WindowInfo } from "../desktop/types.ts";
 import { normalizeText, parseNumber } from "./normalize.ts";
@@ -156,6 +161,91 @@ function historyStep(
     ...(browser ? { browser } : {}),
   });
 }
+
+const MEDIA_THING =
+  "(?:the |this |that |my )?(?:video|music|song|track|audio|media|playback|podcast)";
+const TENS: Readonly<Record<string, number>> = {
+  twenty: 20,
+  thirty: 30,
+  forty: 40,
+  fifty: 50,
+  sixty: 60,
+  ninety: 90,
+};
+
+/** "30", "thirty", "a" → a number of units; undefined for anything else. */
+function spokenAmount(word: string): number | undefined {
+  if (/^\d{1,3}$/.test(word)) return Number(word);
+  if (word === "a" || word === "an") return 1;
+  return TENS[word] ?? parseNumber(word);
+}
+
+/** "skip ahead 30 seconds", "rewind a minute" → a seek step; undefined when the number is unclear. */
+function seekStep(u: Utterance, back: boolean, amount: string, unit: string): Intent | undefined {
+  const count = spokenAmount(amount);
+  if (count === undefined || count < 1) return undefined;
+  const seconds = count * (unit.startsWith("min") ? 60 : 1);
+  if (seconds > MAX_SEEK_SECONDS) return undefined;
+  return plan(u, { action: "media", op: "seek", seconds: back ? -seconds : seconds });
+}
+
+const mediaStep = (u: Utterance, op: MediaOp) => plan(u, { action: "media", op });
+const SEEK_AMOUNT = "(\\w+) (seconds?|secs?|minutes?|mins?)";
+
+/**
+ * Playback keywords, only as whole phrases: "play" alone or with "the video" is a media step, while
+ * "play some jazz" names something to find and goes to the planner.
+ */
+const MEDIA_RULES: readonly Rule[] = [
+  {
+    id: "media:play",
+    pattern: new RegExp(
+      `^(?:play|resume|unpause|continue|keep playing)(?: (?:it|${MEDIA_THING}))?$`,
+    ),
+    build: (_m, u) => mediaStep(u, "play"),
+  },
+  {
+    id: "media:pause",
+    pattern: new RegExp(`^pause(?: (?:it|${MEDIA_THING}))?$|^stop (?:playing|${MEDIA_THING})$`),
+    build: (_m, u) => mediaStep(u, "pause"),
+  },
+  {
+    id: "media:next",
+    pattern: new RegExp(
+      `^(?:play |go to |skip to )?(?:the )?next (?:video|track|song|episode)$|^skip(?: ${MEDIA_THING})?$`,
+    ),
+    build: (_m, u) => mediaStep(u, "next"),
+  },
+  {
+    id: "media:previous",
+    pattern: /^(?:play |go to |skip to )?(?:the )?(?:previous|last) (?:video|track|song|episode)$/,
+    build: (_m, u) => mediaStep(u, "previous"),
+  },
+  {
+    id: "media:seek-forward",
+    pattern: new RegExp(
+      `^(?:skip|seek|jump|fast forward|forward|go)(?: (?:ahead|forward|on))?(?: by)? ${SEEK_AMOUNT}$`,
+    ),
+    build: (m, u) => seekStep(u, false, m[1] ?? "", m[2] ?? ""),
+  },
+  {
+    id: "media:seek-back",
+    pattern: new RegExp(
+      `^(?:rewind|back|(?:skip|seek|jump|go|move) (?:back|backwards?))(?: by)? ${SEEK_AMOUNT}$`,
+    ),
+    build: (m, u) => seekStep(u, true, m[1] ?? "", m[2] ?? ""),
+  },
+  {
+    id: "media:mute",
+    pattern: new RegExp(`^mute(?: (?:it|${MEDIA_THING}|the sound|the volume))?$`),
+    build: (_m, u) => mediaStep(u, "mute"),
+  },
+  {
+    id: "media:unmute",
+    pattern: new RegExp(`^unmute(?: (?:it|${MEDIA_THING}|the sound|the volume))?$`),
+    build: (_m, u) => mediaStep(u, "unmute"),
+  },
+];
 
 const BROWSER_RULES: readonly Rule[] = [
   {
@@ -384,6 +474,7 @@ export const BUILTIN_RULES: readonly Rule[] = [
     }),
   ),
   ...BROWSER_RULES,
+  ...MEDIA_RULES,
   ...SESSION_RULES,
   ...WINDOW_PHRASES.map(
     ([pattern, op]): Rule => ({
