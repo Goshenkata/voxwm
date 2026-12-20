@@ -145,13 +145,11 @@ export async function doctor(): Promise<boolean> {
   if (config.audio.echo_cancel.enabled && !config.audio.target) {
     const aecPlugins = await hasPipeWireAecPlugins();
     const aecSource = config.audio.echo_cancel.source;
-    const aecActive = aecPlugins && (await new PwDumpNodeProbe().hasSource(aecSource));
+    const persistent = aecPlugins && (await new PwDumpNodeProbe().hasSource(aecSource));
     check(
-      aecActive,
-      `echo cancellation: ${aecSource}`,
-      aecPlugins
-        ? "run: voxwm audio install-aec --restart"
-        : "install pipewire-audio / webrtc-audio-processing",
+      aecPlugins,
+      `echo cancellation: PipeWire WebRTC AEC3 (${persistent ? `persistent: ${aecSource}` : "on-demand"})`,
+      "install pipewire-audio / webrtc-audio-processing",
     );
   }
 

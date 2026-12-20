@@ -2,10 +2,11 @@
  * PipeWire acoustic echo cancellation (WebRTC AEC3) drop-in installer and live node probe.
  * Subtracts speaker playback from the microphone before Silero VAD and STT see it.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { access, mkdir, unlink, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { z } from "zod";
 
@@ -77,14 +78,17 @@ export interface AecConfigOptions {
   readonly sourceName?: string | undefined;
 }
 
-/** Renders a PipeWire drop-in enabling WebRTC AEC3 in monitor mode (no app rerouting needed). */
-export function renderAecConfig(options: AecConfigOptions = {}): string {
-  const source = options.sourceName?.trim() || DEFAULT_AEC_SOURCE;
-  return `# Installed by \`voxwm audio install-aec\`.
-# Uses WebRTC AEC3 in monitor mode (taps the default sink's monitor automatically;
-# no virtual playback sink or per-app rerouting needed).
-context.modules = [
-  {
+export interface EchoCancelSession {
+  stop(): Promise<void>;
+}
+
+export interface EchoCancelRunner {
+  /** Starts an on-demand PipeWire AEC client and resolves once its source node is ready. */
+  start(source: string, signal?: AbortSignal): Promise<EchoCancelSession>;
+}
+
+function echoCancelModuleBlock(source: string): string {
+  return `  {
     name = libpipewire-module-echo-cancel
     flags = [ ifexists nofail ]
     args = {
@@ -115,9 +119,90 @@ context.modules = [
         node.passive = true
       }
     }
-  }
+  }`;
+}
+
+/** Renders a PipeWire drop-in enabling WebRTC AEC3 in monitor mode (no app rerouting needed). */
+export function renderAecConfig(options: AecConfigOptions = {}): string {
+  const source = options.sourceName?.trim() || DEFAULT_AEC_SOURCE;
+  return `# Installed by \`voxwm audio install-aec\`.
+# Uses WebRTC AEC3 in monitor mode (taps the default sink's monitor automatically;
+# no virtual playback sink or per-app rerouting needed).
+context.modules = [
+${echoCancelModuleBlock(source)}
 ]
 `;
+}
+
+/** Renders a standalone \`pipewire -c\` client config so AEC only runs while voxwm is listening. */
+export function renderAecClientConfig(options: AecConfigOptions = {}): string {
+  const source = options.sourceName?.trim() || DEFAULT_AEC_SOURCE;
+  return `context.properties = {
+  log.level = 0
+}
+context.spa-libs = {
+  audio.convert.* = audioconvert/libspa-audioconvert
+  support.*       = support/libspa-support
+}
+context.modules = [
+  { name = libpipewire-module-rt
+    flags = [ ifexists nofail ]
+  }
+  { name = libpipewire-module-protocol-native }
+  { name = libpipewire-module-client-node }
+  { name = libpipewire-module-adapter }
+${echoCancelModuleBlock(source)}
+]
+`;
+}
+
+/** Spawns a private \`pipewire -c\` WebRTC AEC3 client only while listening, leaving zero idle mic nodes when off. */
+export class PipeWireAecRunner implements EchoCancelRunner {
+  readonly #probe: AudioNodeProbe;
+  readonly #readyTimeoutMs: number;
+  #counter = 0;
+
+  constructor(probe: AudioNodeProbe, readyTimeoutMs = 2_000) {
+    this.#probe = probe;
+    this.#readyTimeoutMs = readyTimeoutMs;
+  }
+
+  async start(source: string, signal?: AbortSignal): Promise<EchoCancelSession> {
+    if (!(await hasPipeWireAecPlugins())) {
+      throw new Error("PipeWire WebRTC AEC plugins are not installed");
+    }
+    const confPath = join(tmpdir(), `voxwm-aec-${process.pid}-${++this.#counter}.conf`);
+    await writeFile(confPath, renderAecClientConfig({ sourceName: source }), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    const proc = spawn("pipewire", ["-c", confPath], { stdio: ["ignore", "ignore", "pipe"] });
+    const exited = new Promise<void>((resolve) => proc.once("close", () => resolve()));
+    let stopped = false;
+    const stop = async () => {
+      if (stopped) return;
+      stopped = true;
+      if (proc.exitCode === null) proc.kill("SIGTERM");
+      await exited;
+      await unlink(confPath).catch(() => {});
+    };
+
+    const deadline = performance.now() + this.#readyTimeoutMs;
+    while (performance.now() < deadline) {
+      if (signal?.aborted || proc.exitCode !== null) {
+        await stop();
+        throw new Error("PipeWire AEC client stopped before becoming ready");
+      }
+      if (await this.#probe.hasSource(source, signal)) {
+        return { stop };
+      }
+      await sleep(50, undefined, signal ? { signal } : undefined).catch(() => {});
+    }
+    await stop();
+    throw new Error(
+      `PipeWire AEC source "${source}" did not appear within ${this.#readyTimeoutMs}ms`,
+    );
+  }
 }
 
 export async function hasPipeWireAecPlugins(): Promise<boolean> {

@@ -64,8 +64,9 @@ audio:
   # PipeWire source to record from (see `wpctl status`); overrides echo_cancel when set.
   # "<sink>.monitor" records what a sink plays (used for testing with synthetic speech).
   # target: alsa_input.pci-0000_00_1f.3.analog-stereo
-  # Acoustic echo cancellation via PipeWire WebRTC AEC3 (`voxwm audio install-aec --restart`).
-  # Removes speaker playback from the mic automatically when present; falls back cleanly if absent.
+  # Acoustic echo cancellation via PipeWire WebRTC AEC3. Runs on-demand only while voxwm is
+  # listening (so the mic indicator turns off when idle), or reuses a persistent drop-in if set up
+  # with `voxwm audio install-aec --restart`.
   echo_cancel:
     enabled: true
     source: voxwm_echo_cancel_source
