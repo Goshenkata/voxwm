@@ -57,11 +57,16 @@ export function createBrowserServices(config: Config): BrowserServices {
   };
 }
 
-function mediaKeysOf(settings: { next_key: string; previous_key: string }): MediaControl["keys"] {
+function mediaKeysOf(settings: {
+  next_key: string;
+  previous_key: string;
+  play_key: string;
+}): MediaControl["keys"] {
   const next = parseCombo(settings.next_key);
   const previous = parseCombo(settings.previous_key);
-  if (!next || !previous) throw new Error("browser.media keys must be key combos");
-  return { next, previous };
+  const toggle = parseCombo(settings.play_key);
+  if (!next || !previous || !toggle) throw new Error("browser.media keys must be key combos");
+  return { next, previous, toggle };
 }
 
 /** Reads tabs and pages for real; logs instead of switching, closing, opening, navigating or clicking. */

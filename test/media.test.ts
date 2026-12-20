@@ -332,10 +332,17 @@ describe("dry run", () => {
 describe("media action", () => {
   const policy: SafetyPolicy = { confirm: "risky", terminals: ["kitty"] };
 
-  function setup(options: { focusedApp?: string; media?: Partial<MediaControl> } = {}) {
+  function setup(
+    options: { focusedApp?: string; media?: Partial<MediaControl>; onKey?: () => void } = {},
+  ) {
     const { desktop, calls } = fakeDesktop([
       windowInfo({ id: 5, app: options.focusedApp ?? "firefox", focused: true }),
     ]);
+    const press = desktop.keyboard.press.bind(desktop.keyboard);
+    desktop.keyboard.press = async (combos, signal) => {
+      await press(combos, signal);
+      options.onKey?.();
+    };
     const mediaCalls: string[] = [];
     const { browser } = fakeBrowser(
       TABS,
@@ -436,16 +443,39 @@ describe("media action", () => {
     expect(calls).toEqual(["key: shift+n", "key: shift+p"]);
   });
 
-  it("reports a blocked play() instead of pressing keys", async () => {
-    const { run, calls } = setup({
-      media: {
-        command: async () => {
-          throw new MediaError("the browser blocked playback until you click on the page");
-        },
+  it("presses the player's play key when the browser blocks play(), and checks it plays", async () => {
+    let status: "paused" | "playing" = "paused";
+    const blocked = {
+      command: async () => {
+        throw new MediaError("the browser blocked playback until you click on the page");
+      },
+    };
+    const works = setup({
+      media: { ...blocked, state: async () => ({ ...NO_MEDIA_STATE, status }) },
+      onKey: () => {
+        status = "playing";
       },
     });
-    await expect(run(media("play"))).rejects.toThrow(/blocked playback/);
-    expect(calls).toEqual([]);
+    await works.run(media("play"));
+    expect(works.calls).toEqual(["key: k"]);
+
+    const stuck = setup({
+      media: { ...blocked, state: async () => ({ ...NO_MEDIA_STATE, status: "paused" }) },
+    });
+    await expect(stuck.run(media("play"))).rejects.toThrow(/blocked playback/);
+    expect(stuck.calls).toEqual(["key: k"]);
+  });
+
+  it("resumes a video that unmuting paused", async () => {
+    const states: ("playing" | "paused")[] = ["playing", "paused", "playing"];
+    const { run, calls } = setup({
+      media: {
+        command: async () => "done",
+        state: async () => ({ ...NO_MEDIA_STATE, status: states.shift() ?? "playing" }),
+      },
+    });
+    await run(media("unmute"));
+    expect(calls).toEqual(["key: k"]);
   });
 
   it("needs a distance to seek, and media to seek in", async () => {

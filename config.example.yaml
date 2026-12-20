@@ -63,6 +63,7 @@ browser:
   media:                    # "next video" / "previous video" on players that set no media session handler
     next_key: shift+n       # YouTube's own keys
     previous_key: shift+p
+    play_key: k           # pressed when the browser blocks a script's play() (Firefox autoplay)
 
 # What the planner is told about each kind of window. `voxwm view` prints it.
 integrations:

@@ -128,6 +128,11 @@ export const ConfigSchema = z.object({
         .object({
           next_key: Combo.default("shift+n"),
           previous_key: Combo.default("shift+p"),
+          /**
+           * The player's play/pause key (YouTube's k). A real key press counts as the user's own, so
+           * it starts media when the browser blocks a script's play() (Firefox's autoplay policy).
+           */
+          play_key: Combo.default("k"),
         })
         .strict()
         .prefault({}),
