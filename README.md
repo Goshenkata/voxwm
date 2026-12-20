@@ -107,7 +107,8 @@ Workspace 9 (current):
   command word to control the desktop instead, "computer, go to workspace 2": voxwm presses
   Escape to throw Claude's recording away and runs the command. "stop listening" works too.
   In Claude Desktop voxwm presses the composer's dictation shortcut, Ctrl+D (the app's
-  `toggle_dictation`), when you start and stop talking. Other apps go in the settings'
+  `toggle_dictation`), when you start and stop talking, then Enter, since Desktop's dictation
+  only fills in the message box. Other apps go in the settings'
   `dictation.targets`, with a key to hold, a key to press at start and stop, or neither.
 
 Limits are in the settings' `integrations` section. Terminal output goes to the local Ollama

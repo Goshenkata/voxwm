@@ -174,7 +174,8 @@ export const ConfigSchema = z.object({
           name: "Claude Desktop",
           apps: ["com.anthropic.Claude"],
           toggle: "ctrl+d",
-          after: [],
+          // Its dictation only fills in the message box; Enter sends it.
+          after: ["Return"],
           cancel: ["Escape"],
         },
       ]),

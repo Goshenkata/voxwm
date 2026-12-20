@@ -190,7 +190,7 @@ describe("dictation settings", () => {
         name: "Claude Desktop",
         apps: ["com.anthropic.Claude"],
         toggle: "ctrl+d",
-        after: [],
+        after: ["Return"],
         cancel: ["Escape"],
       },
     ]);

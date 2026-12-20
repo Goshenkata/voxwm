@@ -98,6 +98,7 @@ dictation:
     - name: Claude Desktop
       apps: [com.anthropic.Claude]
       toggle: ctrl+d                # pressed when you start and again when you stop
+      after: [Return]               # its dictation only fills in the box; Enter sends it
       cancel: [Escape]
 
 safety:
