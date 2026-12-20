@@ -58,11 +58,17 @@ vad:
   pre_roll_ms: 300
   post_roll_ms: 150
   max_utterance_ms: 15000
+  min_rms: 0              # optional energy floor (0..1, e.g. 0.008) to drop faint post-AEC echo
 
 audio:
-  # PipeWire source to record from (see `wpctl status`); leave out for the default mic.
+  # PipeWire source to record from (see `wpctl status`); overrides echo_cancel when set.
   # "<sink>.monitor" records what a sink plays (used for testing with synthetic speech).
   # target: alsa_input.pci-0000_00_1f.3.analog-stereo
+  # Acoustic echo cancellation via PipeWire WebRTC AEC3 (`voxwm audio install-aec --restart`).
+  # Removes speaker playback from the mic automatically when present; falls back cleanly if absent.
+  echo_cancel:
+    enabled: true
+    source: voxwm_echo_cancel_source
   # Optional ring buffer of recent utterances (16 kHz mono WAV + JSON) for STT benchmarking.
   # Off by default; defaults to a private folder in /tmp (tmpfs in RAM, zero SSD writes).
   save_clips:

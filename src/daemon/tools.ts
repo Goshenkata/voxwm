@@ -1,5 +1,6 @@
 /** One-off commands that need the heavy parts but not a running daemon. */
 import { access } from "node:fs/promises";
+import { hasPipeWireAecPlugins, PwDumpNodeProbe } from "../audio/aec.ts";
 import { decodeAudioFile, segmentRecording } from "../audio/offline.ts";
 import type { SegmenterOptions } from "../audio/segmenter.ts";
 import { SileroVad } from "../audio/silero.ts";
@@ -25,6 +26,7 @@ export function segmenterOptions(config: Config): SegmenterOptions {
     preRollMs: config.vad.pre_roll_ms,
     postRollMs: config.vad.post_roll_ms,
     maxUtteranceMs: config.vad.max_utterance_ms,
+    minRms: config.vad.min_rms,
   };
 }
 
@@ -139,6 +141,18 @@ export async function doctor(): Promise<boolean> {
   }
   for (const tool of ["pw-record", "gio", ...(config.ui.notify ? ["notify-send"] : [])]) {
     check(await commandExists(tool), `tool: ${tool}`);
+  }
+  if (config.audio.echo_cancel.enabled && !config.audio.target) {
+    const aecPlugins = await hasPipeWireAecPlugins();
+    const aecSource = config.audio.echo_cancel.source;
+    const aecActive = aecPlugins && (await new PwDumpNodeProbe().hasSource(aecSource));
+    check(
+      aecActive,
+      `echo cancellation: ${aecSource}`,
+      aecPlugins
+        ? "run: voxwm audio install-aec --restart"
+        : "install pipewire-audio / webrtc-audio-processing",
+    );
   }
 
   check(

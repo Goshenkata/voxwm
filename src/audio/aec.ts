@@ -1,0 +1,169 @@
+/**
+ * PipeWire acoustic echo cancellation (WebRTC AEC3) drop-in installer and live node probe.
+ * Subtracts speaker playback from the microphone before Silero VAD and STT see it.
+ */
+import { execFile } from "node:child_process";
+import { access, mkdir, unlink, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+import { z } from "zod";
+
+const execFileAsync = promisify(execFile);
+
+export const DEFAULT_AEC_SOURCE = "voxwm_echo_cancel_source";
+export const AEC_CONF_FILENAME = "60-voxwm-echo-cancel.conf";
+
+const AEC_PLUGIN_PATHS = [
+  "/usr/lib/pipewire-0.3/libpipewire-module-echo-cancel.so",
+  "/usr/lib/spa-0.2/aec/libspa-aec-webrtc.so",
+] as const;
+
+export interface AudioNodeProbe {
+  /** True when a PipeWire node with `node.name === name` is currently registered. */
+  hasSource(name: string, signal?: AbortSignal): Promise<boolean>;
+}
+
+const PwDumpObject = z.object({
+  info: z
+    .object({
+      props: z.record(z.string(), z.unknown()).optional(),
+    })
+    .optional(),
+});
+
+/** Extracts `node.name` entries from `pw-dump` JSON output. */
+export function parsePwDumpNodeNames(stdout: string): Set<string> {
+  const names = new Set<string>();
+  const parsed: unknown = JSON.parse(stdout);
+  if (!Array.isArray(parsed)) return names;
+  for (const item of parsed) {
+    const obj = PwDumpObject.safeParse(item);
+    const nodeName = obj.success ? obj.data.info?.props?.["node.name"] : undefined;
+    if (typeof nodeName === "string" && nodeName.length > 0) names.add(nodeName);
+  }
+  return names;
+}
+
+/** Queries PipeWire via `pw-dump` to check if an echo-cancelled source exists. */
+export class PwDumpNodeProbe implements AudioNodeProbe {
+  readonly #timeoutMs: number;
+
+  constructor(timeoutMs = 1_500) {
+    this.#timeoutMs = timeoutMs;
+  }
+
+  async hasSource(name: string, signal?: AbortSignal): Promise<boolean> {
+    try {
+      const timeout = AbortSignal.timeout(this.#timeoutMs);
+      const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      const { stdout } = await execFileAsync("pw-dump", [], {
+        signal: combined,
+        maxBuffer: 16 * 1024 * 1024,
+      });
+      return parsePwDumpNodeNames(stdout).has(name);
+    } catch {
+      return false;
+    }
+  }
+}
+
+export function pipewireAecConfigPath(env: NodeJS.ProcessEnv = process.env): string {
+  const configHome = env.XDG_CONFIG_HOME || join(homedir(), ".config");
+  return join(configHome, "pipewire", "pipewire.conf.d", AEC_CONF_FILENAME);
+}
+
+export interface AecConfigOptions {
+  readonly sourceName?: string | undefined;
+}
+
+/** Renders a PipeWire drop-in enabling WebRTC AEC3 in monitor mode (no app rerouting needed). */
+export function renderAecConfig(options: AecConfigOptions = {}): string {
+  const source = options.sourceName?.trim() || DEFAULT_AEC_SOURCE;
+  return `# Installed by \`voxwm audio install-aec\`.
+# Uses WebRTC AEC3 in monitor mode (taps the default sink's monitor automatically;
+# no virtual playback sink or per-app rerouting needed).
+context.modules = [
+  {
+    name = libpipewire-module-echo-cancel
+    flags = [ ifexists nofail ]
+    args = {
+      library.name = aec/libspa-aec-webrtc
+      monitor.mode = true
+      node.latency = 960/48000
+      audio.rate = 48000
+      aec.args = {
+        webrtc.gain_control = false
+        webrtc.noise_suppression = true
+        webrtc.high_pass_filter = true
+        webrtc.voice_detection = false
+        webrtc.transient_suppression = false
+        webrtc.mobile_mode = false
+      }
+      capture.props = {
+        node.name = "voxwm_echo_cancel_capture"
+        node.description = "voxwm Echo Cancel Capture"
+        node.passive = true
+      }
+      source.props = {
+        node.name = "${source}"
+        node.description = "voxwm Echo-Cancelled Microphone"
+      }
+      sink.props = {
+        node.name = "voxwm_echo_cancel_monitor"
+        node.description = "voxwm Echo Cancel Playback Monitor"
+        node.passive = true
+      }
+    }
+  }
+]
+`;
+}
+
+export async function hasPipeWireAecPlugins(): Promise<boolean> {
+  for (const file of AEC_PLUGIN_PATHS) {
+    const ok = await access(file).then(
+      () => true,
+      () => false,
+    );
+    if (!ok) return false;
+  }
+  return true;
+}
+
+export async function installAecConfig(
+  options: AecConfigOptions & {
+    readonly path?: string | undefined;
+    readonly restart?: boolean | undefined;
+  } = {},
+): Promise<{ readonly path: string; readonly source: string; readonly restarted: boolean }> {
+  const filePath = options.path ?? pipewireAecConfigPath();
+  const source = options.sourceName?.trim() || DEFAULT_AEC_SOURCE;
+  await mkdir(dirname(filePath), { recursive: true });
+  await writeFile(filePath, renderAecConfig({ sourceName: source }), "utf8");
+  let restarted = false;
+  if (options.restart) {
+    await execFileAsync("systemctl", ["--user", "restart", "pipewire", "pipewire-pulse"]);
+    restarted = true;
+  }
+  return { path: filePath, source, restarted };
+}
+
+export async function uninstallAecConfig(
+  options: { readonly path?: string | undefined; readonly restart?: boolean | undefined } = {},
+): Promise<{ readonly path: string; readonly removed: boolean; readonly restarted: boolean }> {
+  const filePath = options.path ?? pipewireAecConfigPath();
+  let removed = false;
+  try {
+    await unlink(filePath);
+    removed = true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  let restarted = false;
+  if (options.restart) {
+    await execFileAsync("systemctl", ["--user", "restart", "pipewire", "pipewire-pulse"]);
+    restarted = true;
+  }
+  return { path: filePath, removed, restarted };
+}

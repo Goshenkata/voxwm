@@ -12,6 +12,7 @@ import { parseCombo } from "../actions/keys.ts";
 import { type AppCatalog, DesktopAppCatalog } from "../apps/catalog.ts";
 import { systemApps, xdgDefaultBrowser } from "../apps/roles.ts";
 import { describeSystem, gatherSystemFacts } from "../apps/system.ts";
+import { PwDumpNodeProbe } from "../audio/aec.ts";
 import { NO_CLIP_RECORDER, RingClipRecorder } from "../audio/clips.ts";
 import { PipeWireSource } from "../audio/pipewire.ts";
 import { SileroVad } from "../audio/silero.ts";
@@ -446,7 +447,22 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
     router,
     voice,
     log,
-    audio: new PipeWireSource(config.audio.target),
+    audio: new PipeWireSource({
+      target: config.audio.target,
+      ...(config.audio.echo_cancel.enabled && !config.audio.target
+        ? {
+            echoCancel: {
+              source: config.audio.echo_cancel.source,
+              probe: new PwDumpNodeProbe(),
+              onFallback: (source) =>
+                log.warn(
+                  { source },
+                  'PipeWire echo-cancel source not found; using default mic (run "voxwm audio install-aec --restart")',
+                ),
+            },
+          }
+        : {}),
+    }),
     vad: await SileroVad.load(config.vad.model),
     clips: config.audio.save_clips.enabled
       ? new RingClipRecorder({
