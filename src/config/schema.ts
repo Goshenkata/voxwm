@@ -79,7 +79,7 @@ export const ConfigSchema = z.object({
       /** Speech must last this long to count, so clicks and coughs are ignored. */
       min_speech_ms: Millis.default(200),
       /** Silence that ends a command. Raise it if pauses cut you off mid-sentence. */
-      min_silence_ms: Millis.default(500),
+      min_silence_ms: Millis.default(900),
       pre_roll_ms: Millis.default(300),
       post_roll_ms: Millis.default(150),
       max_utterance_ms: Millis.default(15_000),
@@ -90,8 +90,14 @@ export const ConfigSchema = z.object({
     .object({
       url: Url,
       language: z.string().default("en"),
-      /** Words Whisper should expect; helps with names like i3 and app names. */
+      /** Context hint for spelling and style (recent-context text, max ~224 tokens). */
       prompt: z.string().optional(),
+      /** Beam search width sent as `beam_size` (unset or 1 = greedy). */
+      beam_size: z.number().int().min(1).max(20).optional(),
+      /** Suppress non-speech tokens (hallucinated noises/captions), sent as `suppress_nst=true`. */
+      suppress_non_speech: z.boolean().default(false),
+      /** Threshold for treating a segment as silence (`no_speech_thold`, 0..1). */
+      no_speech_threshold: z.number().min(0).max(1).optional(),
       timeout_ms: Millis.default(15_000),
     })
     .strict(),
@@ -403,9 +409,9 @@ export const ConfigSchema = z.object({
   log: z
     .object({
       level: z.enum(["trace", "debug", "info", "warn", "error"]).default("info"),
-      /** Defaults to $XDG_STATE_HOME/voxwm/daemon.log. */
+      /** Optional log file. When `journal` is false, defaults to $XDG_STATE_HOME/voxwm/daemon.log. */
       file: z.string().optional(),
-      /** Also write to systemd-journald via systemd-cat (`journalctl --user -t voxwm`). */
+      /** Write to systemd-journald via systemd-cat (`journalctl --user -t voxwm`). */
       journal: z.boolean().default(true),
       /** Syslog identifier used in journald (`journalctl --user -t <identifier>`). */
       journal_identifier: z.string().min(1).default("voxwm"),

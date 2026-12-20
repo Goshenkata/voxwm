@@ -7,6 +7,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { Writable } from "node:stream";
 
 const OMIT_FIELDS = new Set(["level", "time", "pid", "hostname", "msg"]);
+const PLAIN_ID = /^[a-zA-Z0-9_-]+$/;
 
 /** Maps a Pino numeric level to a syslog priority (RFC 5424) for `systemd-cat --level-prefix`. */
 export function pinoLevelToSyslog(level: number): number {
@@ -51,7 +52,11 @@ export function formatJournalLine(rawLine: string): string {
   }
   for (const [key, value] of Object.entries(obj)) {
     if (OMIT_FIELDS.has(key) || value === undefined) continue;
-    parts.push(`${key}=${formatValue(value).replace(/\r?\n/g, " ")}`);
+    const formatted =
+      key === "req" && typeof value === "string" && PLAIN_ID.test(value)
+        ? value
+        : formatValue(value).replace(/\r?\n/g, " ");
+    parts.push(`${key}=${formatted}`);
   }
   return `<${priority}>${parts.join(" ") || trimmed.replace(/\r?\n/g, " ")}`;
 }

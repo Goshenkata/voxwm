@@ -109,6 +109,8 @@ export interface RoundOptions {
   readonly onPlan?: (plan: Plan, round: number) => void;
   /** Called after each round, with how it went. */
   readonly onRound?: (record: RoundRecord) => void;
+  /** Called when a step throws (not on abort/cancel). */
+  readonly onStepError?: (step: Step, error: unknown, round: number) => void;
   /** Milliseconds clock; replaceable in tests. */
   readonly now?: () => number;
 }
@@ -170,7 +172,9 @@ export async function runRounds(
   // that only starts a request (continues) goes on like a planner's.
   if (first && first.origin !== "planner" && !first.continues) {
     onPlan(first, 1);
-    await executor.execute(first, signal);
+    await executor.execute(first, signal, {
+      onStepError: (step, error) => options.onStepError?.(step, error, 1),
+    });
     const steps = first.steps.map((s) => executor.describe(s));
     return { outcome: "done", reason: "done", plans: [first], rounds: [{ round: 1, steps }] };
   }
@@ -249,7 +253,9 @@ export async function runRounds(
             ? planElements
             : await focusedPageElements(desktop, browser, signal);
         try {
-          await executor.execute(current, signal);
+          await executor.execute(current, signal, {
+            onStepError: (step, error) => options.onStepError?.(step, error, round),
+          });
         } catch (e) {
           if (signal.aborted || e instanceof CancelledError) throw e;
           error = errorMessage(e);

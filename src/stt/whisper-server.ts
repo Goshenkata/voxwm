@@ -7,7 +7,11 @@ export interface WhisperServerOptions {
   readonly url: string;
   readonly language: string;
   readonly prompt?: string | undefined;
+  readonly beamSize?: number | undefined;
+  readonly suppressNonSpeech?: boolean | undefined;
+  readonly noSpeechThreshold?: number | undefined;
   readonly timeoutMs: number;
+  readonly fetch?: typeof globalThis.fetch | undefined;
 }
 
 const Reply = z.object({ text: z.string() });
@@ -21,7 +25,16 @@ export class WhisperServerTranscriber implements Transcriber {
   }
 
   async transcribe(audio: Float32Array, signal?: AbortSignal): Promise<string> {
-    const { url, language, prompt, timeoutMs } = this.#options;
+    const {
+      url,
+      language,
+      prompt,
+      beamSize,
+      suppressNonSpeech,
+      noSpeechThreshold,
+      timeoutMs,
+      fetch: fetchImpl = globalThis.fetch,
+    } = this.#options;
     const form = new FormData();
     form.set(
       "file",
@@ -32,8 +45,11 @@ export class WhisperServerTranscriber implements Transcriber {
     form.set("temperature", "0.0");
     form.set("language", language);
     if (prompt) form.set("prompt", prompt);
+    if (beamSize !== undefined) form.set("beam_size", String(beamSize));
+    if (suppressNonSpeech) form.set("suppress_nst", "true");
+    if (noSpeechThreshold !== undefined) form.set("no_speech_thold", String(noSpeechThreshold));
     const timeout = AbortSignal.timeout(timeoutMs);
-    const response = await fetch(new URL("/inference", url), {
+    const response = await fetchImpl(new URL("/inference", url), {
       method: "POST",
       body: form,
       redirect: "error",

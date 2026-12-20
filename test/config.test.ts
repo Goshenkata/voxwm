@@ -23,6 +23,10 @@ describe("settings", () => {
   it("the example file is valid and expands ~", async () => {
     const config = parseConfig(await example());
     expect(config.whisper.url).toBe("http://127.0.0.1:8178");
+    expect(config.whisper.beam_size).toBeUndefined();
+    expect(config.whisper.suppress_non_speech).toBe(false);
+    expect(config.whisper.no_speech_threshold).toBeUndefined();
+    expect(config.vad.min_silence_ms).toBe(900);
     expect(config.vad.model.startsWith(homedir())).toBe(true);
     expect(config.integrations.sessions.enabled).toBe(true);
     expect(config.integrations.sessions.per_provider).toBe(12);
@@ -36,6 +40,39 @@ describe("settings", () => {
       config.integrations.sessions.antigravity_desktop.projects_dir.startsWith(homedir()),
     ).toBe(true);
     expect(config.macros).toEqual([]); // examples are commented out
+  });
+
+  it("applies defaults for vad.min_silence_ms and whisper decoding fields", async () => {
+    const base = await example();
+    const minimal = parseConfig({
+      ...base,
+      vad: { model: "~/.local/share/voxwm/models/silero.onnx" },
+      whisper: { url: "http://127.0.0.1:8178" },
+    });
+    expect(minimal.vad.min_silence_ms).toBe(900);
+    expect(minimal.whisper.beam_size).toBeUndefined();
+    expect(minimal.whisper.suppress_non_speech).toBe(false);
+    expect(minimal.whisper.no_speech_threshold).toBeUndefined();
+
+    const tuned = parseConfig({
+      ...base,
+      whisper: {
+        url: "http://127.0.0.1:8178",
+        beam_size: 5,
+        suppress_non_speech: true,
+        no_speech_threshold: 0.6,
+      },
+    });
+    expect(tuned.whisper.beam_size).toBe(5);
+    expect(tuned.whisper.suppress_non_speech).toBe(true);
+    expect(tuned.whisper.no_speech_threshold).toBe(0.6);
+
+    expect(() => parseConfig({ ...base, whisper: { ...base.whisper, beam_size: 0 } })).toThrow(
+      /beam_size/,
+    );
+    expect(() =>
+      parseConfig({ ...base, whisper: { ...base.whisper, no_speech_threshold: 1.5 } }),
+    ).toThrow(/no_speech_threshold/);
   });
 
   it("requires servers and models instead of assuming them", () => {
