@@ -49,6 +49,11 @@ export function parseConfig(raw: unknown, source = "config"): Config {
         claude_desktop: {
           ...config.integrations.sessions.claude_desktop,
           dir: expandHome(config.integrations.sessions.claude_desktop.dir),
+          config_dir: expandHome(config.integrations.sessions.claude_desktop.config_dir),
+        },
+        gemini_cli: {
+          ...config.integrations.sessions.gemini_cli,
+          dir: expandHome(config.integrations.sessions.gemini_cli.dir),
         },
         agy: {
           ...config.integrations.sessions.agy,

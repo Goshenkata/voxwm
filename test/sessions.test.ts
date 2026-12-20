@@ -18,12 +18,12 @@ import { BUILTIN_RULES, RuleResolver } from "../src/intent/rules.ts";
 import {
   CLAUDE_DESKTOP_APP,
   ClaudeCodeProvider,
-  ClaudeDesktopProvider,
   type ClaudeSessionRecord,
   FileClaudeSessionSource,
   type ProcessInspector,
   parseProcStart,
 } from "../src/sessions/claude.ts";
+import { ClaudeDesktopProvider } from "../src/sessions/claude-desktop.ts";
 import { formatSessionLine, SessionsIntegration } from "../src/sessions/integration.ts";
 import {
   ChainSessionMatcher,
@@ -377,8 +377,13 @@ describe("Claude providers and generic SessionsIntegration view lines", () => {
       focusTab: async () => {},
     };
     const source = { records: async () => records };
+    const desktopStore = { sessions: async () => [] };
+    const opener = { open: async () => {} };
     const registry = new SessionRegistry(
-      [new ClaudeCodeProvider(source, new KittyHelper(remote)), new ClaudeDesktopProvider(source)],
+      [
+        new ClaudeCodeProvider(source, new KittyHelper(remote)),
+        new ClaudeDesktopProvider(desktopStore, source, opener),
+      ],
       new FuzzySessionMatcher(0.4),
     );
     const lines = await new SessionsIntegration(registry).describe({
@@ -390,7 +395,9 @@ describe("Claude providers and generic SessionsIntegration view lines", () => {
       'claude session: "Open source Linux voice dictation" [idle] [current] in ~/.pi',
       'claude session: "Database migration" [busy] in /tmp/db',
     ]);
-    expect(lines.get(60)).toEqual(['claude session: "Desktop architecture review" [busy]']);
+    expect(lines.get(60)).toEqual([
+      'claude session: "Desktop architecture review" [busy] in ~/Projects',
+    ]);
 
     const capped = await new SessionsIntegration(registry, { perProvider: 1 }).describe({
       windows: [kittyWindow, desktopWindow],
@@ -776,9 +783,19 @@ describe("switch_session handler", () => {
     ];
     const { desktop, calls: wmCalls } = fakeDesktop(windows);
     const notes: string[] = [];
+    const openedUrls: string[] = [];
     const source = { records: async () => [cliRecord, desktopRecord] };
+    const desktopStore = { sessions: async () => [] };
+    const opener = {
+      open: async (url: string) => {
+        openedUrls.push(url);
+      },
+    };
     const sessions = new SessionRegistry(
-      [new ClaudeCodeProvider(source, new KittyHelper(kitty)), new ClaudeDesktopProvider(source)],
+      [
+        new ClaudeCodeProvider(source, new KittyHelper(kitty)),
+        new ClaudeDesktopProvider(desktopStore, source, opener),
+      ],
       new FuzzySessionMatcher(0.4),
     );
     const executor = new Executor({
@@ -794,7 +811,7 @@ describe("switch_session handler", () => {
     });
     const run = (step: Step) =>
       executor.execute({ steps: [step], origin: "rule", request: "test" } as Plan, signal());
-    return { run, wmCalls, kittyCalls, notes };
+    return { run, wmCalls, kittyCalls, notes, openedUrls };
   }
 
   it("focuses the inactive kitty tab, pane, and OS window for a CLI session", async () => {
@@ -821,14 +838,12 @@ describe("switch_session handler", () => {
     expect(wmCalls).toEqual(["wm: [con_id=6] focus"]);
   });
 
-  it("focuses Claude Desktop and notifies gently for a Desktop-app session", async () => {
-    const { run, wmCalls, kittyCalls, notes } = setup({ tabActive: true, paneActive: true });
+  it("opens Claude Desktop deep link and focuses the window for a Desktop-app session", async () => {
+    const { run, wmCalls, kittyCalls, openedUrls } = setup({ tabActive: true, paneActive: true });
     await run({ action: "switch_session", session: "design review" });
     expect(kittyCalls).toEqual([]);
+    expect(openedUrls).toEqual(["claude://code/continue?session=local_1&source=gnome_search"]);
     expect(wmCalls).toEqual(["wm: [con_id=7] focus"]);
-    expect(notes).toEqual([
-      'Claude Desktop: Focused Claude Desktop; can\'t pick "Design review" yet.',
-    ]);
   });
 
   it("throws clearly when no session matches (including app when narrowed)", async () => {

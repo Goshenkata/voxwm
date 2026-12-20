@@ -1,13 +1,13 @@
 /**
- * Claude session providers (`claude-code` for CLI sessions in kitty, `claude-desktop` for sessions
- * inside Claude Desktop). Reads only `~/.claude/sessions/<pid>.json` (never `*.key` files and
- * never connects to `messagingSocketPath`), dropping dead or PID-recycled processes.
+ * Claude Code CLI session provider (`claude-code` for CLI sessions in kitty) plus the shared
+ * `~/.claude/sessions/<pid>.json` source used by Claude Code and Claude Desktop. Never reads
+ * `*.key` files and never connects to `messagingSocketPath`, dropping dead or PID-recycled
+ * processes.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { z } from "zod";
 import type { WindowInfo } from "../desktop/types.ts";
-import { wmCommands } from "../desktop/wm-commands.ts";
 import type { KittyPaneLocation, KittyTerminalHelper } from "../integrations/kitty.ts";
 import type {
   AgentSession,
@@ -214,46 +214,5 @@ export class ClaudeCodeProvider implements SessionProvider {
         : undefined;
     if (!loc) throw new Error(`couldn't find a kitty window for session "${session.title}"`);
     await this.#kitty.focus(loc, context.desktop, context.windows, context.signal);
-  }
-}
-
-/** Claude Desktop sessions (`entrypoint: "claude-desktop"`), listed under Claude Desktop. */
-export class ClaudeDesktopProvider implements SessionProvider {
-  readonly id = "claude-desktop";
-  readonly kind = "claude session";
-  readonly aliases = ["claude", "claude desktop"] as const;
-  readonly #source: ClaudeSessionSource;
-
-  constructor(source: ClaudeSessionSource) {
-    this.#source = source;
-  }
-
-  async sessions({ windows, signal }: SessionListRequest): Promise<readonly AgentSession[]> {
-    const desktop = (await this.#source.records(signal)).filter(
-      (r) => r.entrypoint === "claude-desktop",
-    );
-    if (desktop.length === 0) return [];
-    const win = findClaudeDesktopWindow(windows);
-    return desktop.map(
-      (r): AgentSession => ({
-        provider: this.id,
-        id: r.hostSessionId ?? r.sessionId,
-        title: recordTitle(r),
-        ...(r.status ? { status: r.status } : {}),
-        ...(win ? { windowId: win.id } : {}),
-      }),
-    );
-  }
-
-  async focus(session: AgentSession, context: SessionFocusContext): Promise<void> {
-    const win = findClaudeDesktopWindow(context.windows);
-    if (win && !win.focused)
-      await context.desktop.wm.command(wmCommands.focusWindow(win.id), context.signal);
-    context.notify(
-      "Claude Desktop",
-      win
-        ? `Focused Claude Desktop; can't pick "${session.title}" yet.`
-        : `Claude Desktop window not found for "${session.title}".`,
-    );
   }
 }

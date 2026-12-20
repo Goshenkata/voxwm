@@ -16,6 +16,8 @@ describe("settings", () => {
     expect(config.integrations.sessions.per_provider).toBe(12);
     expect(config.integrations.sessions.claude_code.dir.startsWith(homedir())).toBe(true);
     expect(config.integrations.sessions.claude_desktop.dir.startsWith(homedir())).toBe(true);
+    expect(config.integrations.sessions.claude_desktop.config_dir.startsWith(homedir())).toBe(true);
+    expect(config.integrations.sessions.gemini_cli.dir.startsWith(homedir())).toBe(true);
     expect(config.integrations.sessions.agy.dir.startsWith(homedir())).toBe(true);
     expect(config.integrations.sessions.antigravity_desktop.dir.startsWith(homedir())).toBe(true);
     expect(
