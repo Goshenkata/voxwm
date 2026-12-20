@@ -67,8 +67,17 @@ const VoiceTargetSetting = z
 export const ConfigSchema = z.object({
   audio: z
     .object({
-      /** PipeWire source to record from; empty for the default microphone. */
+      /** PipeWire source to record from; empty for the default microphone (or echo_cancel). */
       target: z.string().optional(),
+      /** PipeWire WebRTC echo cancellation: subtracts speaker playback from the mic. */
+      echo_cancel: z
+        .object({
+          enabled: z.boolean().default(true),
+          /** PipeWire node.name created by `voxwm audio install-aec`. */
+          source: z.string().min(1).default("voxwm_echo_cancel_source"),
+        })
+        .strict()
+        .prefault({}),
       /** Optional ring-buffer clip recorder for benchmarking STT models on real speech. */
       save_clips: z
         .object({
@@ -95,6 +104,8 @@ export const ConfigSchema = z.object({
       pre_roll_ms: Millis.default(300),
       post_roll_ms: Millis.default(150),
       max_utterance_ms: Millis.default(15_000),
+      /** Optional minimum frame RMS (0..1); quieter frames count as silence (0 = off). */
+      min_rms: z.number().min(0).max(1).default(0),
     })
     .strict(),
 

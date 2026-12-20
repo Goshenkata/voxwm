@@ -113,6 +113,7 @@ export class VoxDaemon implements ControlTarget {
       preRollMs: vad.pre_roll_ms,
       postRollMs: vad.post_roll_ms,
       maxUtteranceMs: vad.max_utterance_ms,
+      minRms: vad.min_rms,
     });
     this.#executor = deps.createExecutor((question, signal) => this.#confirm(question, signal));
   }

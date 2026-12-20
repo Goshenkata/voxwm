@@ -18,6 +18,8 @@ export interface SegmenterOptions {
   readonly preRollMs: number;
   readonly postRollMs: number;
   readonly maxUtteranceMs: number;
+  /** Optional minimum frame RMS (0..1); quieter frames are treated as silence (0 = off). */
+  readonly minRms?: number | undefined;
 }
 
 export type SegmenterEvent =
@@ -30,6 +32,16 @@ export type SegmenterEvent =
 
 const FRAME_MS = (FRAME_SAMPLES / SAMPLE_RATE) * 1000;
 const frames = (ms: number) => Math.max(1, Math.round(ms / FRAME_MS));
+
+function frameRms(frame: Float32Array): number {
+  if (frame.length === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < frame.length; i++) {
+    const s = frame[i] ?? 0;
+    sum += s * s;
+  }
+  return Math.sqrt(sum / frame.length);
+}
 
 export class UtteranceSegmenter {
   private readonly negThreshold: number;
@@ -60,8 +72,9 @@ export class UtteranceSegmenter {
 
   push(frame: Float32Array, probability: number): SegmenterEvent[] {
     const o = this.options;
+    const effectiveProb = o.minRms && o.minRms > 0 && frameRms(frame) < o.minRms ? 0 : probability;
     if (!this.speech) {
-      if (probability < o.threshold) {
+      if (effectiveProb < o.threshold) {
         this.preRoll.push(frame);
         if (this.preRoll.length > frames(o.preRollMs)) this.preRoll.shift();
         return [];
@@ -74,10 +87,10 @@ export class UtteranceSegmenter {
     }
 
     this.speech.push(frame);
-    if (probability >= o.threshold) {
+    if (effectiveProb >= o.threshold) {
       this.speechFrames++;
       this.silenceFrames = 0;
-    } else if (probability < this.negThreshold) {
+    } else if (effectiveProb < this.negThreshold) {
       this.silenceFrames++;
     }
     const events = this.checkStart();

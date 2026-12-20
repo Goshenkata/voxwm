@@ -234,6 +234,45 @@ program
     }
   });
 
+const audioCommand = program
+  .command("audio")
+  .description("PipeWire acoustic echo cancellation (AEC) setup");
+
+audioCommand
+  .command("install-aec")
+  .description("install PipeWire WebRTC AEC3 drop-in so speaker audio does not trigger voxwm")
+  .option("--restart", "restart PipeWire user services immediately")
+  .action(async (options: { restart?: boolean }) => {
+    const { loadConfig } = await import("./config/load.ts");
+    const { installAecConfig } = await import("./audio/aec.ts");
+    const config = await loadConfig().catch(() => undefined);
+    const result = await installAecConfig({
+      sourceName: config?.audio.echo_cancel.source,
+      restart: options.restart ?? false,
+    });
+    console.log(`Echo-cancel config: ${result.path} (source ${result.source})`);
+    if (result.restarted) {
+      console.log("Restarted PipeWire user services.");
+    } else {
+      console.log("Apply it with: systemctl --user restart pipewire pipewire-pulse");
+    }
+  });
+
+audioCommand
+  .command("uninstall-aec")
+  .description("remove the PipeWire WebRTC AEC3 drop-in installed by voxwm")
+  .option("--restart", "restart PipeWire user services immediately")
+  .action(async (options: { restart?: boolean }) => {
+    const { uninstallAecConfig } = await import("./audio/aec.ts");
+    const result = await uninstallAecConfig({ restart: options.restart ?? false });
+    console.log(
+      result.removed
+        ? `Removed: ${result.path}`
+        : `Nothing to remove (${result.path} does not exist)`,
+    );
+    if (result.restarted) console.log("Restarted PipeWire user services.");
+  });
+
 program
   .command("transcribe")
   .description("run an audio file through voice detection and Whisper")
