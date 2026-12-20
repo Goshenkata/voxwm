@@ -32,7 +32,7 @@ const VoiceTargetSetting = z
     apps: z.array(z.string().min(1)).optional(),
     /** Programs running in a terminal ("claude"; needs a terminal integration, such as kitty's). */
     terminal_programs: z.array(z.string().min(1)).optional(),
-    /** Held down while you speak (push-to-talk)… */
+    /** Held down while you speak (push-to-talk)… (neither: voxwm just stays quiet there) */
     hold: Combo.optional(),
     /** …or pressed once when you start and once when you stop. */
     toggle: Combo.optional(),
@@ -42,7 +42,7 @@ const VoiceTargetSetting = z
     cancel: z.array(Combo).default(["Escape"]),
   })
   .strict()
-  .refine((t) => Boolean(t.hold) !== Boolean(t.toggle), "set either hold or toggle")
+  .refine((t) => !(t.hold && t.toggle), "set hold or toggle, not both")
   .refine(
     (t) => Boolean(t.apps?.length || t.terminal_programs?.length),
     "set apps or terminal_programs",
@@ -168,6 +168,8 @@ export const ConfigSchema = z.object({
           after: [],
           cancel: ["Escape"],
         },
+        // No dictation key known: voxwm stays quiet there unless given the command word.
+        { name: "Claude Desktop", apps: ["com.anthropic.Claude"], after: [], cancel: [] },
       ]),
     })
     .strict()

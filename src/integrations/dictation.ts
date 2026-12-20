@@ -25,8 +25,11 @@ export interface TerminalInspector {
 /** How to drive one app's own dictation. */
 export interface VoiceTarget {
   readonly name: string;
-  /** Held while you speak (push-to-talk), or pressed once to start and once to stop. */
-  readonly trigger: { readonly hold: KeyCombo } | { readonly toggle: readonly KeyCombo[] };
+  /**
+   * Held while you speak (push-to-talk), or pressed once to start and once to stop. Without one,
+   * voxwm just stays out of the way there (you start the app's dictation yourself).
+   */
+  readonly trigger?: { readonly hold: KeyCombo } | { readonly toggle: readonly KeyCombo[] };
   /** Pressed after recording stops, such as Return when the app doesn't send by itself. */
   readonly after: readonly KeyCombo[];
   /** Pressed to throw the recording away when what you said was a command for voxwm. */

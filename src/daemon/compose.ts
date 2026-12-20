@@ -133,7 +133,11 @@ function voiceTargetRule(t: Config["dictation"]["targets"][number]): VoiceTarget
     name: t.name,
     ...(t.apps ? { apps: t.apps } : {}),
     ...(t.terminal_programs ? { terminalPrograms: t.terminal_programs } : {}),
-    trigger: t.hold ? { hold: combo(t.hold) } : { toggle: [combo(t.toggle ?? "")] },
+    ...(t.hold
+      ? { trigger: { hold: combo(t.hold) } }
+      : t.toggle
+        ? { trigger: { toggle: [combo(t.toggle)] } }
+        : {}),
     after: t.after.map(combo),
     cancel: t.cancel.map(combo),
   };

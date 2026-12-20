@@ -201,8 +201,8 @@ export class VoxDaemon implements ControlTarget {
     const { pause_ms, max_ms } = this.#deps.config.dictation;
     this.#segmenter.setEndpointing({ minSilenceMs: pause_ms, maxUtteranceMs: max_ms });
     await handoff.start();
-    this.#deps.log.info({ target: target.name }, "handed off");
-    this.#setStatus("acting", `${target.name} is listening`);
+    this.#deps.log.info({ target: target.name }, target.trigger ? "handed off" : "staying quiet");
+    if (target.trigger) this.#setStatus("acting", `${target.name} is listening`);
     return handoff;
   }
 
@@ -240,7 +240,7 @@ export class VoxDaemon implements ControlTarget {
       // app's recording away; anything else is the app's to send.
       if (!utterance.addressed && !this.#isControl(utterance)) {
         await app.finish().catch((error) => this.#handoffFailed(error));
-        this.#settle(`sent to ${app.target.name}`);
+        this.#settle(app.target.trigger ? `sent to ${app.target.name}` : undefined);
         return;
       }
       await app.cancel().catch((error) => this.#handoffFailed(error));

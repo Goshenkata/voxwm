@@ -123,6 +123,20 @@ describe("hand-off", () => {
   });
 });
 
+describe("quiet targets", () => {
+  it("press nothing: voxwm just stays out of the way", async () => {
+    const { desktop, calls } = fakeDesktop();
+    const handoff = new Handoff(
+      { name: "Claude Desktop", after: [], cancel: [] },
+      desktop.keyboard,
+    );
+    await handoff.start();
+    await handoff.finish();
+    await handoff.cancel();
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("dictation settings", () => {
   const base = () => parse(readFileSync(EXAMPLE_CONFIG, "utf8")) as Record<string, unknown>;
 
@@ -136,10 +150,11 @@ describe("dictation settings", () => {
         after: [],
         cancel: ["Escape"],
       },
+      { name: "Claude Desktop", apps: ["com.anthropic.Claude"], after: [], cancel: [] },
     ]);
   });
 
-  it("refuses a target with both or neither trigger, or a bad key", () => {
+  it("refuses a target with both triggers, no windows, or a bad key", () => {
     const ok = (target: object) => {
       try {
         parseConfig({ ...base(), dictation: { targets: [target] } });
@@ -149,7 +164,7 @@ describe("dictation settings", () => {
       }
     };
     expect(ok({ name: "x", apps: ["a"], hold: "space", toggle: "f9" })).toBe(false);
-    expect(ok({ name: "x", apps: ["a"] })).toBe(false);
+    expect(ok({ name: "x" })).toBe(false);
     expect(ok({ name: "x", apps: ["a"], hold: "hyper+banana" })).toBe(false);
     expect(ok({ name: "x", apps: ["a"], toggle: "ctrl+alt+d" })).toBe(true);
   });

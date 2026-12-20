@@ -19,13 +19,17 @@ export class Handoff {
   /** Starts the app recording: holds or presses its push-to-talk key. */
   start(): Promise<void> {
     const { trigger } = this.target;
-    this.#started ??=
-      "hold" in trigger ? this.#keyboard.hold(trigger.hold) : this.#keyboard.press(trigger.toggle);
+    this.#started ??= !trigger
+      ? Promise.resolve()
+      : "hold" in trigger
+        ? this.#keyboard.hold(trigger.hold)
+        : this.#keyboard.press(trigger.toggle);
     return this.#started;
   }
 
   /** Stops recording so the app transcribes and (if set up to) sends it. */
   async finish(): Promise<void> {
+    if (!this.target.trigger) return;
     await this.#stop();
     if (this.target.after.length) await this.#keyboard.press(this.target.after);
   }
@@ -33,6 +37,7 @@ export class Handoff {
   /** Stops recording and throws it away. */
   async cancel(): Promise<void> {
     const { trigger } = this.target;
+    if (!trigger) return;
     // A held key is let go first; a toggle is cancelled while still recording.
     if ("hold" in trigger) await this.#stop();
     else await this.#settle();
@@ -49,6 +54,7 @@ export class Handoff {
   async #stop(): Promise<void> {
     if (!(await this.#settle())) return;
     const { trigger } = this.target;
+    if (!trigger) return;
     if ("hold" in trigger) await this.#keyboard.release(trigger.hold);
     else await this.#keyboard.press(trigger.toggle);
   }

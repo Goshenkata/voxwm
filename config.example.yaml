@@ -89,11 +89,12 @@ dictation:
       terminal_programs: [claude]   # found through the kitty integration
       hold: space                   # held down while you speak
       cancel: [Escape]
-    # Another app with a start/stop dictation key:
-    # - name: Claude Desktop
-    #   apps: [com.anthropic.Claude]
-    #   toggle: ctrl+alt+d          # pressed when you start and again when you stop
-    #   cancel: [Escape]
+    # Claude Desktop: no dictation key set, so voxwm only stays quiet there (unless you say the
+    # command word). Give it its key to have voxwm start and stop its dictation:
+    - name: Claude Desktop
+      apps: [com.anthropic.Claude]
+      # toggle: ctrl+alt+d          # pressed when you start and again when you stop
+      cancel: []
 
 safety:
   confirm: risky          # risky | never
