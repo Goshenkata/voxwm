@@ -172,8 +172,8 @@ npm run check             # tsc + biome
 
 ## Known limits
 
-- On Sway, window, workspace and browser commands are tested; keys and typing need `wtype`, and
-  scrolling through Sway's `seat cursor` buttons is unverified.
+- On Sway, window, workspace, key, typing and browser commands are tested live; scrolling through
+  Sway's `seat cursor` buttons is unverified.
 - Page clicks work in Chromium only. Firefox has no equivalent of the debugging port for a normal
   profile, so clicks there fall back to the vision model.
 - "tab 3", addresses and searches act on the focused browser; when no browser is focused and both
