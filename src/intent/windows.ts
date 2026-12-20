@@ -14,6 +14,16 @@ function matchScore(query: string, window: WindowInfo): number {
   // "firefox window" contains the app; a whole sentence that mentions firefox does not count.
   if (app && (app.includes(query) || (query.includes(app) && query.split(" ").length <= 3)))
     return 3;
+  // Whisper splits compound app names ("anti-gravity" -> "anti gravity" vs "antigravity-app").
+  const compactQuery = query.replace(/ /g, "");
+  if (app && compactQuery.length >= 4 && query.split(" ").length <= 3) {
+    const compactApp = app.replace(/ /g, "");
+    if (
+      compactApp.includes(compactQuery) ||
+      (compactApp.length >= 4 && compactQuery.includes(compactApp))
+    )
+      return 3;
+  }
   if (` ${title} `.includes(` ${query} `)) return 2;
   if (query.split(" ").every((word) => title.includes(word))) return 1;
   return 0;

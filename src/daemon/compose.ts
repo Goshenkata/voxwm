@@ -39,6 +39,15 @@ import { BUILTIN_RULES, macroRules, RuleResolver } from "../intent/rules.ts";
 import type { Resolver } from "../intent/types.ts";
 import { OllamaClient } from "../llm/ollama.ts";
 import {
+  AgyCliProvider,
+  ProcAgyPresenceInspector,
+  SqliteAgySummarySource,
+} from "../sessions/agy.ts";
+import {
+  AntigravityDesktopProvider,
+  SqliteAntigravityConversationSource,
+} from "../sessions/antigravity.ts";
+import {
   ClaudeCodeProvider,
   ClaudeDesktopProvider,
   FileClaudeSessionSource,
@@ -94,6 +103,37 @@ function createSessionServices(
   }
   if (settings.claude_desktop.enabled) {
     providers.push(new ClaudeDesktopProvider(claudeSource(settings.claude_desktop.dir)));
+  }
+  if (settings.agy.enabled) {
+    providers.push(
+      new AgyCliProvider(
+        kitty,
+        new ProcAgyPresenceInspector(settings.agy.dir),
+        new SqliteAgySummarySource(settings.agy.dir),
+      ),
+    );
+  }
+  if (settings.antigravity_desktop.enabled) {
+    const agyDesktop = settings.antigravity_desktop;
+    const pickerKey = parseCombo(agyDesktop.picker_key);
+    if (!pickerKey)
+      throw new Error(`antigravity_desktop.picker_key: "${agyDesktop.picker_key}" is not a key`);
+    providers.push(
+      new AntigravityDesktopProvider(
+        new SqliteAntigravityConversationSource(agyDesktop.dir, {
+          projectsDir: agyDesktop.projects_dir,
+          cacheTtlMs: 300,
+        }),
+        {
+          apps: agyDesktop.apps,
+          limit: agyDesktop.limit,
+          pickerKey,
+          focusDelayMs: agyDesktop.focus_delay_ms,
+          pickerDelayMs: agyDesktop.picker_delay_ms,
+          pickerSubmitDelayMs: agyDesktop.picker_submit_delay_ms,
+        },
+      ),
+    );
   }
   if (providers.length === 0) return NO_SESSIONS;
   const fuzzy = new FuzzySessionMatcher(settings.fuzzy_threshold);
@@ -222,6 +262,7 @@ function voiceTargetRule(t: Config["dictation"]["targets"][number]): VoiceTarget
         ? { trigger: { toggle: [combo(t.toggle)] } }
         : {}),
     after: t.after.map(combo),
+    ...(t.after_delay_ms !== undefined ? { afterDelayMs: t.after_delay_ms } : {}),
     cancel: t.cancel.map(combo),
   };
 }

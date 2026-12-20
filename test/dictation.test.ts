@@ -114,6 +114,23 @@ describe("hand-off", () => {
     expect(calls).toEqual(["key: ctrl+shift+d", "key: ctrl+shift+d", "key: Return"]);
   });
 
+  it("waits afterDelayMs before pressing after keys when configured", async () => {
+    const { desktop, calls } = fakeDesktop();
+    const delays: number[] = [];
+    const handoff = new Handoff(
+      { ...claudeDesktop, afterDelayMs: 350 },
+      desktop.keyboard,
+      async (ms) => {
+        delays.push(ms);
+        calls.push(`wait: ${ms}`);
+      },
+    );
+    await handoff.start();
+    await handoff.finish();
+    expect(delays).toEqual([350]);
+    expect(calls).toEqual(["key: ctrl+shift+d", "key: ctrl+shift+d", "wait: 350", "key: Return"]);
+  });
+
   it("cancels a toggle without stopping it first", async () => {
     const { desktop, calls } = fakeDesktop();
     const handoff = new Handoff(claudeDesktop, desktop.keyboard);
@@ -176,7 +193,7 @@ describe("quiet targets", () => {
 describe("dictation settings", () => {
   const base = () => parse(readFileSync(EXAMPLE_CONFIG, "utf8")) as Record<string, unknown>;
 
-  it("defaults to Claude Code's tap-mode combo and Claude Desktop's Ctrl+D", () => {
+  it("defaults to Claude Code, Claude Desktop, Antigravity CLI and Antigravity Desktop targets", () => {
     const { dictation } = parseConfig({ ...base(), dictation: undefined });
     expect(dictation.targets).toEqual([
       {
@@ -192,6 +209,21 @@ describe("dictation settings", () => {
         toggle: "ctrl+d",
         after: ["Return"],
         cancel: ["Escape"],
+      },
+      {
+        name: "Antigravity CLI",
+        terminal_programs: ["agy"],
+        toggle: "F5",
+        after: ["Return"],
+        after_delay_ms: 1_000,
+        cancel: ["Escape"],
+      },
+      {
+        name: "Antigravity",
+        apps: ["antigravity-app", "antigravity"],
+        toggle: "ctrl+m",
+        after: ["Return"],
+        cancel: ["ctrl+m"],
       },
     ]);
   });

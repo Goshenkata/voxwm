@@ -50,6 +50,15 @@ export function parseConfig(raw: unknown, source = "config"): Config {
           ...config.integrations.sessions.claude_desktop,
           dir: expandHome(config.integrations.sessions.claude_desktop.dir),
         },
+        agy: {
+          ...config.integrations.sessions.agy,
+          dir: expandHome(config.integrations.sessions.agy.dir),
+        },
+        antigravity_desktop: {
+          ...config.integrations.sessions.antigravity_desktop,
+          dir: expandHome(config.integrations.sessions.antigravity_desktop.dir),
+          projects_dir: expandHome(config.integrations.sessions.antigravity_desktop.projects_dir),
+        },
       },
     },
     log: config.log.file ? { ...config.log, file: expandHome(config.log.file) } : config.log,
