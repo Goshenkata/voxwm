@@ -112,6 +112,28 @@ export interface RoundOptions {
 }
 
 /** Whether a finish after these steps needs one more look to be believed. */
+/** The numbered page lines of a view ('[12] button "Play"'), as the page control lists them. */
+export function viewElements(view: string): string[] {
+  return view
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => /^\[\d+\] /.test(line));
+}
+
+/**
+ * "click [4]" → 'click link "Best of Jazz"', using the view the step was planned from: a bare
+ * number means nothing once the page changes, and the history must still say what was done.
+ */
+export function nameRefs(description: string, elements: readonly string[]): string {
+  if (elements.length === 0) return description;
+  const byRef = new Map(elements.map((line) => [/^\[(\d+)\]/.exec(line)?.[1], line]));
+  // Without the number: numbers change with every view, and an old one must not be reused.
+  return description.replace(
+    /\[(\d+)\]/g,
+    (ref, n: string) => byRef.get(n)?.replace(/^\[\d+\] /, "") ?? ref,
+  );
+}
+
 export function needsCheck(steps: readonly Step[], midway: boolean): boolean {
   return steps.some(
     (s) => UNSEEN_EFFECT.has(s.action) || (midway && UNSEEN_EFFECT_MIDWAY.has(s.action)),
@@ -171,11 +193,14 @@ export async function runRounds(
     ...(remaining ? { remaining } : {}),
   });
 
+  /** Numbered page lines of the view the current plan was made from (empty for a first plan). */
+  let planElements: string[] = [];
   try {
     for (let round = 1; ; round++) {
       signal.throwIfAborted();
       let key: string | undefined;
       if (!plan) {
+        planElements = [];
         if (round > limits.maxRounds)
           return result("gave_up", `not done after ${limits.maxRounds} rounds`);
         if (outOfTime()) return result("gave_up", notDone());
@@ -196,6 +221,7 @@ export async function runRounds(
         signal.throwIfAborted();
         if (intent.kind !== "plan") return result("gave_up", "the planner had nothing to do");
         plan = intent.plan;
+        if (view !== undefined) planElements = viewElements(view);
         if (view !== undefined) {
           key = `${view}\n${JSON.stringify(plan.steps)}`;
           if (seen.has(key))
@@ -211,7 +237,12 @@ export async function runRounds(
       let error: string | undefined;
       let pageBefore: readonly string[] | undefined;
       if (current.steps.length > 0) {
-        if (willLook) pageBefore = await focusedPageElements(desktop, browser, signal);
+        // Taken from the view the plan came from: listing the page again would renumber it, and
+        // the plan's refs must still name the same elements when the steps run.
+        if (willLook)
+          pageBefore = planElements.length
+            ? planElements
+            : await focusedPageElements(desktop, browser, signal);
         try {
           await executor.execute(current, signal);
         } catch (e) {
@@ -223,7 +254,7 @@ export async function runRounds(
       plans.push(current);
       const record: RoundRecord = {
         round: rounds.length + 1,
-        steps: current.steps.map((s) => executor.describe(s)),
+        steps: current.steps.map((s) => nameRefs(executor.describe(s), planElements)),
         ...(current.check ? { check: current.check } : {}),
         ...(error ? { error } : {}),
         ...(verify ? { verify: true } : {}),

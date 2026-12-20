@@ -71,7 +71,7 @@ describe("scenario: play something on YouTube", () => {
     expect(planner.turns.map((t) => t.verify)).toEqual([false, true, true]);
     expect(result?.rounds.map((r) => r.steps.join(", "))).toEqual([
       "open https://www.youtube.com/results?search_query=jazz",
-      expect.stringMatching(/^click \[\d+\]$/),
+      `click link "${videosFor("jazz")[0]}"`,
       "play",
       "",
     ]);
@@ -206,7 +206,7 @@ describe("scenario: keep going", () => {
     expect(resumed?.utterance.raw).toBe("play some jazz on youtube");
     expect(resumed?.history).toEqual([
       "did: open https://www.youtube.com/results?search_query=jazz",
-      "saw: the results are listed; did: click [4]",
+      `saw: the results are listed; did: click link "${videosFor("jazz")[0]}"`,
     ]);
     expect(await run("keep going")).toBe("nothing to continue");
   });
