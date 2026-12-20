@@ -109,13 +109,13 @@ describe("tab matching", () => {
     } as unknown as OllamaClient;
   }
 
-  // TODO: picks tab 1 instead of 2 with the fake client; not yet understood.
-  it.skip("embeddings need a minimum similarity and a clear winner", async () => {
+  it("embeddings need a minimum similarity and a clear winner", async () => {
     const client = fakeEmbeddings({
       "query: email": [1, 0, 0],
       Gmail: [0.9, 0.1, 0],
       YouTube: [0.1, 1, 0],
       README: [0, 0.2, 1],
+      "query: weather": [-1, 0, 0], // unrelated to every tab
     });
     const matcher = new EmbeddingTabMatcher(client, {
       model: "m",

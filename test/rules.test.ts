@@ -135,3 +135,36 @@ describe("shortcuts", () => {
     }
   });
 });
+
+describe("browser rules", () => {
+  // The fake browser has three tabs: the voxwm README on GitHub, Gmail and YouTube.
+  it.each<[string, Step[]]>([
+    ["tab 3", [{ action: "switch_tab", number: 3 }]],
+    ["go to tab number two", [{ action: "switch_tab", number: 2 }]],
+    ["the last tab", [{ action: "switch_tab", number: 9 }]],
+    ["first tab", [{ action: "switch_tab", number: 1 }]],
+    ["Go to the Gmail tab.", [{ action: "switch_tab", tab: "gmail" }]],
+    ["switch to my youtube tab", [{ action: "switch_tab", tab: "youtube" }]],
+    ["close the youtube tab", [{ action: "close_tab", tab: "youtube" }]],
+    ["open github.com", [{ action: "open_url", url: "github.com", new_tab: true }]],
+    [
+      "Go to en.wikipedia.org/wiki/Sway.",
+      [{ action: "open_url", url: "en.wikipedia.org/wiki/Sway", new_tab: false }],
+    ],
+    ["go to archlinux dot org", [{ action: "open_url", url: "archlinux.org", new_tab: false }]],
+    ["Search for Arch Linux wiki", [{ action: "web_search", query: "Arch Linux wiki" }]],
+    ["click the Sign in button", [{ action: "click", target: "the Sign in button" }]],
+  ])("%j", async (raw, expected) => expect(await steps(raw)).toEqual(expected));
+
+  it.each([
+    "switch to the weather tab", // no such tab: the planner decides
+    "close the music tab", // closing never guesses by meaning
+    "tab twelve", // only tabs 1–9 have shortcuts
+    "go to the shop", // not an address
+  ])("%j is left to the planner", async (raw) => expect(await steps(raw)).toBeUndefined());
+
+  it("still treats workspaces as workspaces", async () =>
+    expect(await steps("go to workspace 3")).toEqual([
+      { action: "focus_workspace", workspace: 3 },
+    ]));
+});

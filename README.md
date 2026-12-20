@@ -43,6 +43,22 @@ Any window phrase can name an open window by app or title; without one it acts o
 | Shortcuts | new / close / reopen / next / previous tab, new window, reload, go back / forward, address bar, find, copy, cut, paste, select all, undo, redo, save, zoom in / out / reset, top, bottom, enter, escape ([src/intent/shortcuts.ts](src/intent/shortcuts.ts)) |
 | Your own | `macros` in the settings |
 
+### Browsers (Firefox and Chromium, with the extension installed)
+
+| | |
+|---|---|
+| Tabs by number | "tab 3", "go to tab number two", "first tab", "last tab" (tab 9 means the last, as in the browser) |
+| Tabs by name | "go to the github tab", "switch to my email tab", "tab youtube" (focuses that browser window too) |
+| Closing | "close the youtube tab" (only an exact or near-exact name, never a guess by meaning) |
+| Addresses | "open github.com" (new tab), "go to archlinux dot org" (this tab) |
+| Search | "search for arch linux wiki" (the browser's default search engine) |
+| Clicks in Chromium | "click English", "click the sign in button" (found by name on the page, no screenshot) |
+
+A tab name is matched as text first (Fuse.js), then by meaning with EmbeddingGemma through Ollama,
+so "the videos tab" finds YouTube. A match needs a minimum similarity and a clear lead over the
+second-best tab; otherwise the request goes to the planner, which also sees the focused window's
+tabs and, in Chromium, the page's buttons, links and fields. Both take about 0.1 s.
+
 Anything else goes to the planner (about 0.2 s with Gemma 4 E4B): "open a new tab and go to
 github.com", "put the terminal next to firefox", "click the sign in button".
 
@@ -60,6 +76,8 @@ voxwm daemon [--dry-run] [--foreground] [--listen]
 voxwm doctor              check tools, servers and models
 voxwm fetch-models        download the Silero model (pinned, hash-checked)
 voxwm config              print (and create) the settings file path
+voxwm browser install [--chromium-flags]   set up the browser extensions and native messaging
+voxwm browser tabs        list the tabs of every connected browser
 ```
 
 ## Settings
@@ -80,6 +98,37 @@ Requires Node 24+ (runs TypeScript directly), PipeWire, a whisper.cpp `whisper-s
 ([contrib/whisper-server.service](contrib/whisper-server.service)) and Ollama with the models in
 the settings. i3 needs `xdotool` and `maim`; Sway needs `wtype` and `grim`. Bar and key snippets:
 [contrib/](contrib/).
+
+### Browser setup
+
+```bash
+voxwm browser install --chromium-flags
+```
+
+This builds both extensions under `~/.local/share/voxwm/extension/`, registers the native-messaging
+host for Firefox, Chromium and Chrome, and (with `--chromium-flags`) adds to
+`~/.config/chromium-flags.conf`:
+
+```
+--remote-debugging-port=9222
+--remote-debugging-address=127.0.0.1
+--load-extension=/home/<you>/.local/share/voxwm/extension/chromium
+```
+
+**Firefox** only loads unsigned add-ons from its system folder, so it needs one root command, then
+enabling "voxwm" in Firefox (it asks, or in Add-ons):
+
+```bash
+sudo install -Dm644 ~/.local/share/voxwm/extension/voxwm-firefox.xpi "/usr/lib/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/voxwm@voxwm.local.xpi"
+```
+
+Page clicks need Chromium's debugging port (`browser.cdp_url`), which voxwm reaches with
+Playwright. **That port works with your normal profile, so while Chromium runs, any program on this
+computer can control it with all your logins.** Remove the two `--remote-debugging-*` lines to turn
+it off; tabs keep working through the extension.
+
+The embedding model is set in `browser.embedding` (`ollama pull embeddinggemma`); leave that
+section out to match tab names as text only.
 
 ## Planner models
 
@@ -104,6 +153,8 @@ cover against a fixed desktop. On an RTX 4070 laptop GPU (8 GB) with 38 GB RAM:
 | `src/audio/` | PipeWire capture, Silero VAD, the utterance segmenter |
 | `src/intent/` | transcript cleanup, fixed-phrase rules, the Ollama planner, the router |
 | `src/daemon/` | the daemon's state machine, `compose.ts` (builds everything from the settings) |
+| `src/browser/` | `types.ts` the browser interfaces; `host.ts` the native-messaging host the extension starts; `bridge.ts` voxwm's side of it; `match.ts` text and embedding tab matching; `page.ts` Playwright page clicks; `install.ts` |
+| `extension/` | one `background.js` for both browsers, a manifest for each |
 | `src/ipc/`, `src/status/` | the control socket and the bar formats |
 
 **Add an action:** a schema in `actions/schema.ts` (listed in `StepSchema`) and a handler in
@@ -121,8 +172,13 @@ npm run check             # tsc + biome
 
 ## Known limits
 
-- Sway support is written but untested: `wtype` must be installed, and scrolling through Sway's
-  `seat cursor` buttons is unverified.
+- On Sway, window, workspace and browser commands are tested; keys and typing need `wtype`, and
+  scrolling through Sway's `seat cursor` buttons is unverified.
+- Page clicks work in Chromium only. Firefox has no equivalent of the debugging port for a normal
+  profile, so clicks there fall back to the vision model.
+- "tab 3", addresses and searches act on the focused browser; when no browser is focused and both
+  are open, voxwm picks one of them, not necessarily the one you used last. Tab names are searched
+  in every open browser.
 - Single spoken letters ("press control shift T") are often misheard; Whisper heard espeak's T as D.
 - The 2B vision model finds large targets but misses small text (it put the bar clock in the wrong
   place). Planned clicks move the pointer first and ask before clicking.
