@@ -23,8 +23,19 @@ export function normalizeText(raw: string): string {
   return text.trim();
 }
 
-export function toUtterance(raw: string): Utterance {
-  return { raw: raw.trim(), text: normalizeText(raw) };
+/**
+ * `commandWord` ("computer") at the start marks the utterance as addressed to voxwm and is
+ * removed: "Computer, go to workspace 2." → "go to workspace 2".
+ */
+export function toUtterance(raw: string, commandWord?: string): Utterance {
+  const text = normalizeText(raw);
+  const word = commandWord?.trim().toLowerCase();
+  if (word && (text === word || text.startsWith(`${word} `))) {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rest = raw.trim().replace(new RegExp(`^\\W*${escaped}\\W*`, "i"), "");
+    return { raw: rest, text: normalizeText(rest), addressed: true };
+  }
+  return { raw: raw.trim(), text };
 }
 
 /** Whisper's usual output for silence, music or noise. */

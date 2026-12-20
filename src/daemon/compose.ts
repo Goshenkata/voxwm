@@ -21,8 +21,10 @@ import { createDesktop } from "../desktop/backends.ts";
 import { dryRunDesktop } from "../desktop/dry-run.ts";
 import type { Desktop } from "../desktop/types.ts";
 import { BrowserIntegration } from "../integrations/browser.ts";
+import { AppDictation, TerminalProgramDictation } from "../integrations/dictation.ts";
 import { KittenRemote, KittyIntegration } from "../integrations/kitty.ts";
 import { DesktopView } from "../integrations/view.ts";
+import { DictationResolver } from "../intent/dictation.ts";
 import { OllamaPlanner } from "../intent/planner.ts";
 import { IntentRouter } from "../intent/router.ts";
 import { BUILTIN_RULES, macroRules, RuleResolver } from "../intent/rules.ts";
@@ -63,19 +65,23 @@ export async function createCommandParts(
   const appTargets = { ...roles, ...config.apps };
   const apps: AppCatalog = await DesktopAppCatalog.load(appTargets);
   const { browser: tabsView, kitty } = config.integrations;
+  const terminals = kitty.enabled
+    ? [
+        new KittyIntegration(new KittenRemote(kitty.sockets), {
+          outputLines: kitty.output_lines,
+          otherOutputLines: kitty.other_output_lines,
+        }),
+      ]
+    : [];
+  const { dictation } = config;
   const view = new DesktopView([
     new BrowserIntegration(browser, {
       tabsPerWindow: tabsView.tabs_per_window,
       pageItems: tabsView.page_items,
     }),
-    ...(kitty.enabled
-      ? [
-          new KittyIntegration(new KittenRemote(kitty.sockets), {
-            outputLines: kitty.output_lines,
-            otherOutputLines: kitty.other_output_lines,
-          }),
-        ]
-      : []),
+    ...terminals,
+    new AppDictation(dictation.apps, dictation),
+    new TerminalProgramDictation(terminals, dictation.terminal_programs, dictation),
   ]);
   const system = describeSystem(
     await gatherSystemFacts({ windowManager: desktop.wm.name, apps: appTargets }),
@@ -85,6 +91,7 @@ export async function createCommandParts(
     config.ollama.keep_alive,
   );
   const resolvers: Resolver[] = [
+    new DictationResolver(view.integrations),
     new RuleResolver([...macroRules(config.macros), ...BUILTIN_RULES]),
   ];
   if (config.planner.enabled) {

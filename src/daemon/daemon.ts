@@ -108,7 +108,7 @@ export class VoxDaemon implements ControlTarget {
         this.#control(request.answer ? "yes" : "no");
         return undefined;
       case "run":
-        return this.#handleUtterance(toUtterance(request.text));
+        return this.#handleUtterance(toUtterance(request.text, this.#commandWord));
       case "status":
         return undefined;
       case "quit":
@@ -182,7 +182,7 @@ export class VoxDaemon implements ControlTarget {
       this.#fail(`speech recognition: ${errorMessage(error)}`);
       return;
     }
-    const utterance = toUtterance(raw);
+    const utterance = toUtterance(raw, this.#commandWord);
     this.#deps.log.info({ raw, ms: Math.round(performance.now() - started) }, "heard");
     if (isNoise(utterance)) {
       if (!this.#job && !this.#confirmation) this.#settle();
@@ -193,9 +193,15 @@ export class VoxDaemon implements ControlTarget {
   }
 
   /** Acts on one utterance and resolves with a short account of what happened. */
+  get #commandWord(): string {
+    return this.#deps.config.dictation.command_word;
+  }
+
   async #handleUtterance(utterance: Utterance): Promise<string> {
     const control = matchControl(utterance);
-    if (control) return this.#control(control);
+    // "yes" with nothing to confirm may be an answer to a chat window, so it's not swallowed.
+    const unasked = (control === "yes" || control === "no") && !this.#confirmation;
+    if (control && !unasked) return this.#control(control);
     if (this.#confirmation) return "waiting for yes or no";
     if (this.#job) {
       this.#flash(`busy, ignored "${utterance.text}"`);

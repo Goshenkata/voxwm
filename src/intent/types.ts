@@ -16,6 +16,8 @@ export interface Utterance {
   readonly raw: string;
   /** Lowercase, without punctuation, fillers or politeness. */
   readonly text: string;
+  /** Started with the command word: a command even where speech is otherwise dictation. */
+  readonly addressed?: boolean;
 }
 
 export interface DesktopSnapshot {

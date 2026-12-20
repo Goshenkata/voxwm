@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { promisify } from "node:util";
 import { z } from "zod";
 import type { WindowInfo } from "../desktop/types.ts";
+import type { RunningProgram, TerminalInspector } from "./dictation.ts";
 import { clip, type ViewRequest, type WindowIntegration } from "./types.ts";
 
 const run = promisify(execFile);
@@ -176,7 +177,7 @@ function tail(text: string, count: number, length: number): string[] {
     .map((line) => clip(line, length));
 }
 
-export class KittyIntegration implements WindowIntegration {
+export class KittyIntegration implements WindowIntegration, TerminalInspector {
   readonly id = "kitty";
   readonly #remote: KittyRemote;
   readonly #limits: KittyViewLimits;
@@ -186,18 +187,32 @@ export class KittyIntegration implements WindowIntegration {
     this.#limits = { ...DEFAULT_LIMITS, ...limits };
   }
 
-  async describe({ windows, signal }: ViewRequest): Promise<Map<number, string[]>> {
+  /** Every kitty instance that answers on a remote-control socket. */
+  async #instances(signal: AbortSignal): Promise<Instance[]> {
     const sockets = await this.#remote.sockets(signal);
-    if (sockets.length === 0) return new Map();
-    const instances = (
-      await Promise.all(
-        sockets.map(async (socket): Promise<Instance | undefined> => {
-          const osWindows = await this.#remote.list(socket, signal).catch(() => undefined);
-          if (!osWindows) return undefined; // a stale socket from a closed kitty
-          return { socket, osWindows, pid: await this.#remote.pid(socket, osWindows) };
-        }),
-      )
-    ).filter((i) => i !== undefined);
+    const instances = await Promise.all(
+      sockets.map(async (socket): Promise<Instance | undefined> => {
+        const osWindows = await this.#remote.list(socket, signal).catch(() => undefined);
+        if (!osWindows) return undefined; // a stale socket from a closed kitty
+        return { socket, osWindows, pid: await this.#remote.pid(socket, osWindows) };
+      }),
+    );
+    return instances.filter((i) => i !== undefined);
+  }
+
+  async program(window: WindowInfo, signal: AbortSignal): Promise<RunningProgram | undefined> {
+    const pair = pairKitty([window], await this.#instances(signal)).get(window.id);
+    const pane = pair && activeWindow(pair.os);
+    if (pane?.at_prompt !== false) return undefined;
+    return {
+      argv: pane.foreground_processes?.at(-1)?.cmdline ?? [],
+      typed: pane.last_reported_cmdline,
+    };
+  }
+
+  async describe({ windows, signal }: ViewRequest): Promise<Map<number, string[]>> {
+    const instances = await this.#instances(signal);
+    if (instances.length === 0) return new Map();
     const pairs = pairKitty(windows, instances);
     const lines = new Map<number, string[]>();
     await Promise.all(

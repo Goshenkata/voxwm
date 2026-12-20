@@ -33,7 +33,7 @@ export async function planText(text: string): Promise<Intent> {
   const desktop = createDesktop();
   const { apps, router, browser } = await createCommandParts(config, desktop);
   const signal = AbortSignal.timeout(config.planner.timeout_ms + 5_000);
-  return router.resolve(toUtterance(text), {
+  return router.resolve(toUtterance(text, config.dictation.command_word), {
     snapshot: lazySnapshot(desktop.wm, signal),
     apps,
     browser,

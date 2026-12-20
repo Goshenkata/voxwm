@@ -117,6 +117,23 @@ export const ConfigSchema = z.object({
     .strict()
     .prefault({}),
 
+  /**
+   * Windows that take dictation: while one is focused, speech is typed into it and sent. Start
+   * with the command word to give voxwm a command there instead.
+   */
+  dictation: z
+    .object({
+      command_word: z.string().min(1).default("computer"),
+      /** Window app ids or X11 classes. */
+      apps: z.array(z.string().min(1)).default(["com.anthropic.Claude"]),
+      /** Programs running in a terminal (needs a terminal integration, such as kitty's). */
+      terminal_programs: z.array(z.string().min(1)).default(["claude"]),
+      /** Press Enter after the text. */
+      submit: z.boolean().default(true),
+    })
+    .strict()
+    .prefault({}),
+
   safety: z
     .object({
       /** "risky": ask before a planned Enter, destructive shortcut or click. */

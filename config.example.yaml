@@ -75,6 +75,14 @@ integrations:
     output_lines: 10        # last lines of output under the focused terminal
     other_output_lines: 3   # … and under the other terminals
 
+# While one of these is focused, speech is typed into it and sent (Enter) instead of run.
+# Start with the command word for a command there: "computer, go to workspace 2".
+dictation:
+  command_word: computer
+  apps: [com.anthropic.Claude]     # window app ids / X11 classes (Claude Desktop)
+  terminal_programs: [claude]      # programs in a terminal (Claude Code; needs kitty's integration)
+  submit: true
+
 safety:
   confirm: risky          # risky | never
   confirm_timeout_ms: 10000

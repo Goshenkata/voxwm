@@ -204,7 +204,7 @@ export const MAX_STEPS = 12;
 export const StepListSchema = z.array(StepSchema).max(MAX_STEPS);
 
 /** Where a plan came from. Plans the user did not spell out get more confirmations. */
-export type PlanOrigin = "rule" | "macro" | "planner";
+export type PlanOrigin = "rule" | "macro" | "planner" | "dictation";
 
 export interface Plan {
   readonly steps: readonly Step[];
