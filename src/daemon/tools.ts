@@ -8,6 +8,7 @@ import { paths } from "../config/paths.ts";
 import type { Config } from "../config/schema.ts";
 import { errorMessage } from "../core/types.ts";
 import { createDesktop, DESKTOP_BACKENDS, detectBackend } from "../desktop/backends.ts";
+import { describeWindows } from "../intent/describe.ts";
 import { toUtterance } from "../intent/normalize.ts";
 import { lazySnapshot } from "../intent/router.ts";
 import type { Intent } from "../intent/types.ts";
@@ -37,6 +38,13 @@ export async function planText(text: string): Promise<Intent> {
     apps,
     signal,
   });
+}
+
+/** The open windows on every workspace, as text. */
+export async function windowsText(): Promise<string> {
+  const desktop = createDesktop();
+  const snapshot = await lazySnapshot(desktop.wm, AbortSignal.timeout(5_000))();
+  return describeWindows(snapshot);
 }
 
 export async function* transcribeFile(file: string): AsyncGenerator<string> {

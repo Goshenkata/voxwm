@@ -13,6 +13,14 @@ const WorkspaceRef = z
   .union([z.number().int().min(0).max(99), z.string().min(1).max(40)])
   .describe("workspace number, or its name");
 
+/** Another window, named by app or title; leaving it out means the focused window. */
+const TargetWindow = z
+  .string()
+  .min(1)
+  .max(80)
+  .optional()
+  .describe("app or title of the window to act on; omit for the focused window");
+
 export const FocusWorkspace = z
   .object({ action: z.literal("focus_workspace"), workspace: WorkspaceRef })
   .describe("Switch to a workspace.");
@@ -22,8 +30,13 @@ export const MoveToWorkspace = z
     action: z.literal("move_to_workspace"),
     workspace: WorkspaceRef,
     follow: z.boolean().optional().describe("also switch to that workspace"),
+    window: TargetWindow,
   })
-  .describe("Move the focused window to a workspace.");
+  .describe("Move a window to a workspace.");
+
+export const WorkspaceStep = z
+  .object({ action: z.literal("workspace_step"), to: z.enum(["next", "previous", "back"]) })
+  .describe("Switch to the next or previous workspace, or back to the last one.");
 
 export const FocusDirection = z
   .object({ action: z.literal("focus_direction"), direction: Direction })
@@ -37,8 +50,8 @@ export const FocusWindow = z
   .describe("Focus an open window by app or title.");
 
 export const MoveWindow = z
-  .object({ action: z.literal("move_window"), direction: Direction })
-  .describe("Move the focused window in a direction.");
+  .object({ action: z.literal("move_window"), direction: Direction, window: TargetWindow })
+  .describe("Move a window left, right, up or down in the layout.");
 
 export const WINDOW_OPS = [
   "fullscreen",
@@ -56,8 +69,12 @@ export const WINDOW_OPS = [
 export type WindowOp = (typeof WINDOW_OPS)[number];
 
 export const WindowCommand = z
-  .object({ action: z.literal("window"), op: z.enum(WINDOW_OPS) })
-  .describe("Change the focused window or its layout. fullscreen, floating and sticky toggle.");
+  .object({ action: z.literal("window"), op: z.enum(WINDOW_OPS), window: TargetWindow })
+  .describe("Change a window or its layout. fullscreen, floating and sticky toggle.");
+
+export const ShowWindows = z
+  .object({ action: z.literal("show_windows") })
+  .describe("Show the user which windows are open on each workspace.");
 
 export const Resize = z
   .object({
@@ -122,6 +139,7 @@ export const Wait = z
 
 export const StepSchema = z.discriminatedUnion("action", [
   FocusWorkspace,
+  WorkspaceStep,
   MoveToWorkspace,
   FocusDirection,
   FocusWindow,
@@ -134,6 +152,7 @@ export const StepSchema = z.discriminatedUnion("action", [
   Scroll,
   Click,
   Wait,
+  ShowWindows,
 ]);
 
 export type Step = z.infer<typeof StepSchema>;

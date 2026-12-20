@@ -60,12 +60,11 @@ apps:
 
 # Exact phrases with fixed steps, checked before the built-in commands.
 macros:
-  - phrase: new tab
-    steps:
-      - { action: key, combos: [ctrl+t] }
-  - phrase: close tab
-    steps:
-      - { action: key, combos: [ctrl+w] }
+  # Your own phrases. Common shortcuts (new tab, copy, undo, zoom in…) are built in.
+  # - phrase: dev setup
+  #   steps:
+  #     - { action: focus_workspace, workspace: 3 }
+  #     - { action: launch, app: kitty }
 
 ui:
   notify: true

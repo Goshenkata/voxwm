@@ -12,7 +12,7 @@ describe("settings", () => {
     const config = parseConfig(await example());
     expect(config.whisper.url).toBe("http://127.0.0.1:8178");
     expect(config.vad.model.startsWith(homedir())).toBe(true);
-    expect(config.macros.length).toBeGreaterThan(0);
+    expect(config.macros).toEqual([]); // examples are commented out
   });
 
   it("requires servers and models instead of assuming them", () => {

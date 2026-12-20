@@ -107,6 +107,8 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
         handlers: actionHandlers,
         policy: config.safety,
         confirm,
+        // Asked-for information ("what's open") is shown even with ui.notify off.
+        notify: (title, body) => new NotifySendNotifier().notify(title, body, "low"),
       }),
   });
   return { daemon, log, desktop };

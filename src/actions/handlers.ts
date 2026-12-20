@@ -5,7 +5,8 @@
 import type { AppCatalog } from "../apps/catalog.ts";
 import { CancelledError } from "../core/types.ts";
 import type { Desktop, WindowInfo } from "../desktop/types.ts";
-import { wmCommands } from "../desktop/wm-commands.ts";
+import { onWindow, wmCommands } from "../desktop/wm-commands.ts";
+import { describeWindows } from "../intent/describe.ts";
 import type { DesktopSnapshot } from "../intent/types.ts";
 import { findWindow } from "../intent/windows.ts";
 import type { ElementLocator } from "../vision/locator.ts";
@@ -28,6 +29,8 @@ export interface ActionContext {
   snapshot(): Promise<DesktopSnapshot>;
   /** Asks the user if this step needs confirmation; throws CancelledError when declined. */
   gate(question?: string): Promise<void>;
+  /** Shows the user a longer text (a desktop notification). */
+  notify(title: string, body: string): void;
 }
 
 export interface ActionHandler<S extends Step> {
@@ -74,6 +77,19 @@ function parsed(combos: readonly string[]): KeyCombo[] {
   });
 }
 
+/**
+ * The window a step names, or undefined for the focused one. When a name is given, prefers the
+ * focused window among equal matches: "close firefox" means the firefox in front.
+ */
+async function targetId(query: string | undefined, c: ActionContext): Promise<number | undefined> {
+  if (query === undefined) return undefined;
+  const window = findWindow(query, (await c.snapshot()).windows, { preferFocused: true });
+  if (!window) throw new Error(`no open window matches "${query}"`);
+  return window.id;
+}
+
+const windowLabel = (query: string | undefined) => query ?? "window";
+
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(resolve, ms);
@@ -95,11 +111,18 @@ export const actionHandlers: ActionHandlers = {
     run: (s, c) => c.desktop.wm.command(wmCommands.focusWorkspace(s.workspace), c.signal),
   },
 
+  workspace_step: {
+    describe: (s) => `${s.to} workspace`,
+    risk: safe,
+    run: (s, c) => c.desktop.wm.command(wmCommands.workspaceStep(s.to), c.signal),
+  },
+
   move_to_workspace: {
-    describe: (s) => `move window to workspace ${s.workspace}`,
+    describe: (s) => `move ${windowLabel(s.window)} to workspace ${s.workspace}`,
     risk: safe,
     run: async (s, c) => {
-      await c.desktop.wm.command(wmCommands.moveToWorkspace(s.workspace), c.signal);
+      const id = await targetId(s.window, c);
+      await c.desktop.wm.command(onWindow(id, wmCommands.moveToWorkspace(s.workspace)), c.signal);
       if (s.follow) await c.desktop.wm.command(wmCommands.focusWorkspace(s.workspace), c.signal);
     },
   },
@@ -121,15 +144,21 @@ export const actionHandlers: ActionHandlers = {
   },
 
   move_window: {
-    describe: (s) => `move window ${s.direction}`,
+    describe: (s) => `move ${windowLabel(s.window)} ${s.direction}`,
     risk: safe,
-    run: (s, c) => c.desktop.wm.command(wmCommands.moveDirection(s.direction), c.signal),
+    run: async (s, c) => {
+      const id = await targetId(s.window, c);
+      await c.desktop.wm.command(onWindow(id, wmCommands.moveDirection(s.direction)), c.signal);
+    },
   },
 
   window: {
-    describe: (s) => (s.op === "close" ? "close the window" : s.op.replace(/_/g, " ")),
-    risk: (s) => (s.op === "close" ? "confirm" : "safe"),
-    run: (s, c) => c.desktop.wm.command(wmCommands.window(s.op), c.signal),
+    describe: (s) => `${s.op.replace(/_/g, " ")}${s.window ? ` ${s.window}` : ""}`,
+    risk: safe,
+    run: async (s, c) => {
+      const id = await targetId(s.window, c);
+      await c.desktop.wm.command(onWindow(id, wmCommands.window(s.op)), c.signal);
+    },
   },
 
   resize: {
@@ -194,6 +223,12 @@ export const actionHandlers: ActionHandlers = {
       await c.gate(`click ${s.target} here?`);
       await c.desktop.pointer.click(s.button ?? "left", s.double ? 2 : 1, c.signal);
     },
+  },
+
+  show_windows: {
+    describe: () => "show open windows",
+    risk: safe,
+    run: async (_s, c) => c.notify("Open windows", describeWindows(await c.snapshot())),
   },
 
   wait: {

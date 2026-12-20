@@ -68,7 +68,7 @@ export const ConfigSchema = z.object({
 
   safety: z
     .object({
-      /** "risky": ask before closing windows, pressing Enter, or clicking for a planned step. */
+      /** "risky": ask before a planned Enter, destructive shortcut or click. */
       confirm: z.enum(["risky", "never"]).default("risky"),
       confirm_timeout_ms: Millis.default(10_000),
       /** Window classes treated as terminals, where Enter runs a command. */

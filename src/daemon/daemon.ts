@@ -172,6 +172,7 @@ export class VoxDaemon implements ControlTarget {
   async #transcribe(audio: Float32Array): Promise<void> {
     if (!this.#job && !this.#confirmation) this.#setStatus("transcribing");
     let raw: string;
+    const started = performance.now();
     try {
       raw = await this.#deps.transcriber.transcribe(audio);
     } catch (error) {
@@ -179,7 +180,7 @@ export class VoxDaemon implements ControlTarget {
       return;
     }
     const utterance = toUtterance(raw);
-    this.#deps.log.info({ raw }, "heard");
+    this.#deps.log.info({ raw, ms: Math.round(performance.now() - started) }, "heard");
     if (isNoise(utterance)) {
       if (!this.#job && !this.#confirmation) this.#settle();
       return;
@@ -223,10 +224,13 @@ export class VoxDaemon implements ControlTarget {
     const job = new AbortController();
     this.#job = job;
     const { desktop, router, apps, log } = this.#deps;
+    const started = performance.now();
+    const elapsed = () => Math.round(performance.now() - started);
     try {
       this.#setStatus("thinking", utterance.text);
       const context = { snapshot: lazySnapshot(desktop.wm, job.signal), apps, signal: job.signal };
       const intent = await router.resolve(utterance, context);
+      const resolveMs = elapsed();
       if (intent.kind === "control") return this.#control(intent.command);
       if (intent.kind === "ignore") {
         log.info({ text: utterance.text, reason: intent.reason }, "no command");
@@ -234,9 +238,10 @@ export class VoxDaemon implements ControlTarget {
         return intent.reason;
       }
       const summary = this.#summarize(intent.plan);
-      log.info({ origin: intent.plan.origin, steps: intent.plan.steps }, "running");
+      log.info({ origin: intent.plan.origin, steps: intent.plan.steps, resolveMs }, "running");
       this.#setStatus("acting", summary);
       await this.#executor.execute(intent.plan, job.signal);
+      log.info({ resolveMs, totalMs: elapsed() }, "done");
       this.#settle(summary);
       return `done: ${summary}`;
     } catch (error) {

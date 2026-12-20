@@ -14,7 +14,19 @@ function workspaceTarget(workspace: number | string): string {
     : quote(String(workspace));
 }
 
+/** Prefixes a command with criteria so it acts on one window instead of the focused one. */
+export function onWindow(id: number | undefined, command: string): string {
+  return id === undefined ? command : `[con_id=${id}] ${command}`;
+}
+
+const WORKSPACE_STEPS = {
+  next: "workspace next_on_output",
+  previous: "workspace prev_on_output",
+  back: "workspace back_and_forth",
+} as const;
+
 export const wmCommands = {
+  workspaceStep: (to: keyof typeof WORKSPACE_STEPS) => WORKSPACE_STEPS[to],
   focusWorkspace: (workspace: number | string) => `workspace ${workspaceTarget(workspace)}`,
   moveToWorkspace: (workspace: number | string) =>
     `move container to workspace ${workspaceTarget(workspace)}`,

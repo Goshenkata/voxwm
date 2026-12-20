@@ -17,6 +17,7 @@ function setup(
   ]);
   const { apps, launched } = fakeApps();
   const questions: string[] = [];
+  const notes: string[] = [];
   const executor = new Executor({
     desktop,
     apps,
@@ -28,12 +29,13 @@ function setup(
       calls.push(`asked: ${question}`);
       return options.answer ?? true;
     },
+    notify: (title, body) => notes.push(`${title}: ${body}`),
   });
   const run = (origin: PlanOrigin, ...steps: Step[]) => {
     const plan: Plan = { steps, origin, request: "test" };
     return executor.execute(plan, new AbortController().signal);
   };
-  return { run, calls, questions, launched, executor };
+  return { run, calls, questions, launched, notes, executor };
 }
 
 describe("Executor", () => {
@@ -56,10 +58,39 @@ describe("Executor", () => {
     expect(launched).toEqual(["Firefox"]);
   });
 
-  it("asks before closing a window, even for a spoken rule", async () => {
+  it("closes windows without asking", async () => {
     const { run, calls } = setup();
     await run("rule", { action: "window", op: "close" });
-    expect(calls).toEqual(["asked: close the window?", "wm: kill"]);
+    await run("planner", { action: "window", op: "close", window: "kitty" });
+    expect(calls).toEqual(["wm: kill", "wm: [con_id=6] kill"]);
+  });
+
+  it("acts on a named window, preferring the focused one among matches", async () => {
+    const { run, calls } = setup();
+    await run(
+      "rule",
+      { action: "move_window", direction: "left", window: "kitty" },
+      { action: "window", op: "fullscreen", window: "firefox" },
+      { action: "move_to_workspace", workspace: 3, window: "shell" },
+      { action: "workspace_step", to: "back" },
+    );
+    expect(calls).toEqual([
+      "wm: [con_id=6] move left",
+      "wm: [con_id=5] fullscreen toggle",
+      "wm: [con_id=6] move container to workspace number 3",
+      "wm: workspace back_and_forth",
+    ]);
+    await expect(run("rule", { action: "window", op: "close", window: "gimp" })).rejects.toThrow(
+      /no open window/,
+    );
+  });
+
+  it("shows the open windows as text", async () => {
+    const { run, notes } = setup();
+    await run("rule", { action: "show_windows" });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/firefox .*focused/);
+    expect(notes[0]).toMatch(/kitty "shell"/);
   });
 
   it("stops the plan when the user says no", async () => {
@@ -67,11 +98,11 @@ describe("Executor", () => {
     await expect(
       run(
         "planner",
-        { action: "window", op: "close" },
+        { action: "key", combos: ["ctrl+w"] },
         { action: "focus_workspace", workspace: 1 },
       ),
     ).rejects.toBeInstanceOf(CancelledError);
-    expect(calls).toEqual(["asked: close the window?"]);
+    expect(calls).toEqual(["asked: press ctrl+w?"]);
   });
 
   it("asks before a planned Enter or destructive shortcut, not a spoken one", async () => {
@@ -120,9 +151,10 @@ describe("Executor", () => {
       confirm: async () => {
         throw new Error("should not ask");
       },
+      notify: () => {},
     });
     await executor.execute(
-      { steps: [{ action: "window", op: "close" }], origin: "planner", request: "x" },
+      { steps: [{ action: "key", combos: ["ctrl+q"] }], origin: "planner", request: "x" },
       new AbortController().signal,
     );
   });
@@ -137,6 +169,7 @@ describe("Executor", () => {
       handlers: actionHandlers,
       policy,
       confirm: async () => true,
+      notify: () => {},
     });
     const run = executor.execute(
       {

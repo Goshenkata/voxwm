@@ -29,6 +29,7 @@ export interface ExecutorDeps {
   readonly handlers: ActionHandlers;
   readonly policy: SafetyPolicy;
   readonly confirm: Confirm;
+  readonly notify: (title: string, body: string) => void;
   readonly onStep?: (description: string) => void;
 }
 
@@ -44,7 +45,7 @@ export class Executor {
   }
 
   async execute(plan: Plan, signal: AbortSignal): Promise<void> {
-    const { desktop, apps, locator, policy, confirm, onStep } = this.#deps;
+    const { desktop, apps, locator, policy, confirm, notify, onStep } = this.#deps;
     const terminals = new Set(policy.terminals.map((t) => t.toLowerCase()));
     for (const step of plan.steps) {
       signal.throwIfAborted();
@@ -60,7 +61,7 @@ export class Executor {
         if (risk === "safe") return;
         if (!(await confirm(question, signal))) throw new CancelledError("not confirmed");
       };
-      const context: ActionContext = { desktop, apps, locator, signal, snapshot, gate };
+      const context: ActionContext = { desktop, apps, locator, signal, snapshot, gate, notify };
       onStep?.(description);
       if (!handler.gatesItself) await gate();
       await handler.run(step, context);

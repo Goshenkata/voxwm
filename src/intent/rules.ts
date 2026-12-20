@@ -7,6 +7,7 @@ import { formatCombo, parseComboSequence } from "../actions/keys.ts";
 import type { Plan, Step, WindowOp } from "../actions/schema.ts";
 import type { Direction } from "../core/types.ts";
 import { normalizeText, parseNumber } from "./normalize.ts";
+import { SHORTCUTS } from "./shortcuts.ts";
 import type { ControlCommand, Intent, ResolveContext, Resolver, Utterance } from "./types.ts";
 import { findWindow } from "./windows.ts";
 
@@ -43,20 +44,49 @@ async function existingWorkspace(
   return workspaces.find((w) => w.name.toLowerCase() === word.toLowerCase())?.name;
 }
 
+/** Words that mean the focused window rather than a named one. */
+const FOCUSED =
+  /^(?:it|this|that|me|(?:the |this |that )?(?:window|app|application|one|thing)|this one|that one)$/;
+
+/**
+ * The window a phrase names: `{}` for the focused one, `{ window: app }` for a named open window,
+ * or undefined when nothing matches (so the utterance passes on to the planner).
+ */
+async function windowTarget(
+  words: string | undefined,
+  ctx: ResolveContext,
+): Promise<{ window?: string } | undefined> {
+  if (words === undefined || FOCUSED.test(words)) return {};
+  const match = findWindow(words, (await ctx.snapshot()).windows, { preferFocused: true });
+  if (!match) return undefined;
+  return match.focused ? {} : { window: match.app || match.title };
+}
+
+const DIRECTION = "(left|right|up|down)";
+/** An optional window name before a direction: "move (firefox )(to the )left". */
+const TARGET_THEN = "(?:(.+?) )??";
+
+/** Window operations that may name a window: "fullscreen firefox", "make kitty float". */
+const TARGETED_OPS: readonly [RegExp, WindowOp][] = [
+  [/^(?:close|kill|quit|exit) (.+)$/, "close"],
+  [/^(?:toggle )?(?:full ?screen|maximi[sz]e) (.+)$/, "fullscreen"],
+  [/^make (.+?) (?:full ?screen|big|maximi[sz]ed)$/, "fullscreen"],
+  [/^(?:toggle )?float (.+)$/, "floating"],
+  [/^make (.+?) float(?:ing)?$/, "floating"],
+  [/^hide (.+)$/, "scratchpad_hide"],
+];
+
 const WINDOW_PHRASES: readonly [RegExp, WindowOp][] = [
-  [/^(?:toggle )?(?:full ?screen|maximi[sz]e)(?: (?:this|the window|it))?$/, "fullscreen"],
-  [/^(?:(?:toggle )?(?:float|floating)|make (?:it|this) float(?:ing)?)$/, "floating"],
+  [/^(?:toggle |exit |leave )?(?:full ?screen|maximi[sz]e)$/, "fullscreen"],
+  [/^(?:toggle )?(?:float|floating)$/, "floating"],
   [/^(?:toggle )?sticky$/, "sticky"],
-  [/^(?:close|kill|quit) (?:this|the|that)?\s*(?:window|app|application)$/, "close"],
+  [/^(?:close|kill|quit)$/, "close"],
   [/^split (?:horizontal|horizontally|side by side)$/, "split_horizontal"],
   [/^split (?:vertical|vertically|top and bottom)$/, "split_vertical"],
   [/^(?:layout )?(?:tabbed|tabs)(?: layout)?$/, "layout_tabbed"],
   [/^(?:layout )?(?:stacking|stacked)(?: layout)?$/, "layout_stacking"],
   [/^(?:layout )?(?:tiling|split|default)(?: layout)?$/, "layout_split"],
-  [
-    /^(?:hide (?:this|it|the window)|(?:move (?:it |this )?)?to (?:the )?scratchpad)$/,
-    "scratchpad_hide",
-  ],
+  [/^(?:move (?:it |this )?)?to (?:the )?scratchpad$/, "scratchpad_hide"],
   [/^(?:show (?:the )?)?scratchpad$/, "scratchpad_show"],
 ];
 
@@ -112,31 +142,72 @@ export const BUILTIN_RULES: readonly Rule[] = [
     },
   },
   {
-    id: "move-to-workspace",
+    id: "workspace-step",
     pattern:
-      /^(?:move|send|put) (?:this |the |it )?(?:window |app )?to (?:workspace|desktop|space) (?:number )?(\w+)( and (?:follow|go there|follow it))?$/,
+      /^(?:go to |switch to )?(?:the )?(next|previous|prev|last) (?:workspace|desktop|space)$|^(?:workspace|desktop) (next|previous|back)$/,
+    build: (m, u) => {
+      const word = m[1] ?? m[2];
+      const to =
+        word === "next" ? "next" : word === "last" || word === "back" ? "back" : "previous";
+      return plan(u, { action: "workspace_step", to });
+    },
+  },
+  {
+    id: "move-to-workspace",
+    pattern: new RegExp(
+      `^(?:move|send|put|throw) ${TARGET_THEN}to (?:workspace|desktop|space) (?:number )?(\\w+)( and (?:follow|go there|follow it|go with it))?$`,
+    ),
     build: async (m, u, ctx) => {
-      const workspace = await existingWorkspace(m[1] ?? "", ctx);
-      return workspace === undefined
+      const target = await windowTarget(m[1], ctx);
+      const workspace = await existingWorkspace(m[2] ?? "", ctx);
+      return target === undefined || workspace === undefined
         ? undefined
-        : plan(u, { action: "move_to_workspace", workspace, follow: Boolean(m[2]) });
+        : plan(u, { action: "move_to_workspace", workspace, follow: Boolean(m[3]), ...target });
     },
   },
   {
     id: "focus-direction",
-    pattern: /^(?:focus|go|look|switch) (left|right|up|down)$/,
+    pattern: new RegExp(`^(?:focus|go|look|switch) (?:to (?:the )?)?${DIRECTION}$`),
     build: (m, u) => plan(u, { action: "focus_direction", direction: m[1] as Direction }),
   },
   {
     id: "move-direction",
-    pattern: /^move (?:this |the |it )?(?:window )?(left|right|up|down)$/,
-    build: (m, u) => plan(u, { action: "move_window", direction: m[1] as Direction }),
+    pattern: new RegExp(
+      `^(?:move|put|shift|push) ${TARGET_THEN}(?:(?:to|towards) (?:the )?)?${DIRECTION}$`,
+    ),
+    build: async (m, u, ctx) => {
+      const target = await windowTarget(m[1], ctx);
+      return target && plan(u, { action: "move_window", direction: m[2] as Direction, ...target });
+    },
   },
+  {
+    id: "show-windows",
+    pattern:
+      /^(?:what's|what is|whats) (?:open|on (?:this |the |my )?(?:workspace|screen|desktop)s?)$|^(?:show|list) (?:me )?(?:the |all |my )?(?:open )?windows$|^where am i$/,
+    build: (_m, u) => plan(u, { action: "show_windows" }),
+  },
+  ...SHORTCUTS.map(
+    ({ id, pattern, combos }): Rule => ({
+      id: `shortcut:${id}`,
+      pattern,
+      build: (_m, u) => plan(u, { action: "key", combos: [...combos] }),
+    }),
+  ),
   ...WINDOW_PHRASES.map(
     ([pattern, op]): Rule => ({
       id: `window:${op}`,
       pattern,
       build: (_m, u) => plan(u, { action: "window", op }),
+    }),
+  ),
+  ...TARGETED_OPS.map(
+    ([pattern, op]): Rule => ({
+      id: `window:${op}:target`,
+      pattern,
+      build: async (m, u, ctx) => {
+        const target = await windowTarget(m[1], ctx);
+        return target && plan(u, { action: "window", op, ...target });
+      },
     }),
   ),
   {

@@ -21,16 +21,30 @@ mic ─pw-record─▶ Silero VAD ─▶ utterance ─▶ whisper-server ─▶ 
 |---|---|
 | `$mod+c` or click the bar icon | listening on / off (the microphone is closed when off) |
 | `$mod+Escape`, right-click, or say "stop" | cancel the running command |
-| "yes" / "no" | answer a confirmation (closing windows, planned Enter or clicks) |
+| "yes" / "no" | answer a confirmation (planned Enter, destructive shortcuts or clicks) |
 | "stop listening" | microphone off |
 
 Bar icon: grey crossed-out mic = off, green = listening, yellow = hearing / thinking,
 orange = acting, red = waiting for yes/no, or an error. The last thing heard or done shows next to it.
 
-Examples: "go to workspace three", "move this window to workspace two and follow", "focus left",
-"switch to firefox", "open chromium", "fullscreen", "close this window", "scroll down 3",
-"press control shift T", "type hello world and press enter", "new tab" (a macro), and through the
-planner: "open a new tab and go to github.com", "go back a page", "copy this".
+### Instant phrases (no AI, a few ms)
+
+Any window phrase can name an open window by app or title; without one it acts on the focused window.
+
+| | |
+|---|---|
+| Workspaces | "go to workspace three", "next / previous / last workspace" |
+| Windows | "close firefox", "close this", "move this to the left", "move kitty right", "send firefox to workspace 2 (and follow)", "fullscreen kitty", "exit fullscreen", "make it float", "hide firefox", "tabbed", "make it wider" |
+| Focus | "focus left", "switch to firefox", "go to the readme" (a title) |
+| Apps | "open firefox" (installed desktop apps) |
+| Overview | "what's open" (notification listing every workspace), also `voxwm windows` |
+| Keys | "press control shift T", "press ctrl l then ctrl c", "page down", "scroll down 3" |
+| Typing | "type hello world", "type ls and press enter" |
+| Shortcuts | new / close / reopen / next / previous tab, new window, reload, go back / forward, address bar, find, copy, cut, paste, select all, undo, redo, save, zoom in / out / reset, top, bottom, enter, escape ([src/intent/shortcuts.ts](src/intent/shortcuts.ts)) |
+| Your own | `macros` in the settings |
+
+Anything else goes to the planner (about 0.2 s with Gemma 4 E4B): "open a new tab and go to
+github.com", "put the terminal next to firefox", "click the sign in button".
 
 ## Commands
 
@@ -40,6 +54,7 @@ voxwm run <text>          run text as if spoken
 voxwm confirm yes|no
 voxwm status [--follow] [--format polybar|waybar|json|plain]
 voxwm plan <text>         show the steps for a command, without doing it
+voxwm windows             list the open windows on each workspace
 voxwm transcribe <file>   run a recording through voice detection and Whisper
 voxwm daemon [--dry-run] [--foreground] [--listen]
 voxwm doctor              check tools, servers and models

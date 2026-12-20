@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { StepListSchema, StepSchema } from "../actions/schema.ts";
 import type { OllamaClient } from "../llm/ollama.ts";
+import { describeWindows } from "./describe.ts";
 import type { DesktopSnapshot, Intent, ResolveContext, Resolver, Utterance } from "./types.ts";
 
 export interface PlannerOptions {
@@ -53,20 +54,7 @@ ${EXAMPLES}`;
 }
 
 export function describeDesktop(snapshot: DesktopSnapshot, apps: readonly string[]): string {
-  const focused = snapshot.focused ? `${snapshot.focused.app} "${snapshot.focused.title}"` : "none";
-  const workspaces = snapshot.workspaces
-    .map((w) => (w.focused ? `${w.name} (focused)` : w.name))
-    .join(", ");
-  const windows = snapshot.windows
-    .slice(0, 25)
-    .map((w) => `${w.app} "${w.title.slice(0, 60)}" on ${w.workspace}`)
-    .join("; ");
-  return [
-    `Focused window: ${focused}`,
-    `Workspaces: ${workspaces}`,
-    `Open windows: ${windows || "none"}`,
-    `Installed apps: ${apps.slice(0, 80).join(", ")}`,
-  ].join("\n");
+  return `${describeWindows(snapshot)}\nInstalled apps: ${apps.slice(0, 80).join(", ")}`;
 }
 
 export class OllamaPlanner implements Resolver {

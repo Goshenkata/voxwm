@@ -60,6 +60,32 @@ describe("built-in rules", () => {
     ["open firefox", [{ action: "launch", app: "Firefox" }]],
     ["switch to kitty", [{ action: "focus_window", query: "kitty" }]],
     ["new tab", [{ action: "key", combos: ["ctrl+t"] }]],
+    // Naming a window: the focused firefox needs no target, kitty on workspace 2 does.
+    ["Close Firefox.", [{ action: "window", op: "close" }]],
+    ["kill kitty", [{ action: "window", op: "close", window: "kitty" }]],
+    ["close it", [{ action: "window", op: "close" }]],
+    ["Move this to the left.", [{ action: "move_window", direction: "left" }]],
+    ["move to the right", [{ action: "move_window", direction: "right" }]],
+    ["move kitty to the left", [{ action: "move_window", direction: "left", window: "kitty" }]],
+    ["move btop right", [{ action: "move_window", direction: "right", window: "kitty" }]],
+    [
+      "send kitty to workspace 1",
+      [{ action: "move_to_workspace", workspace: 1, follow: false, window: "kitty" }],
+    ],
+    ["fullscreen kitty", [{ action: "window", op: "fullscreen", window: "kitty" }]],
+    ["make it float", [{ action: "window", op: "floating" }]],
+    ["exit fullscreen", [{ action: "window", op: "fullscreen" }]],
+    ["next workspace", [{ action: "workspace_step", to: "next" }]],
+    ["last workspace", [{ action: "workspace_step", to: "back" }]],
+    ["What's open?", [{ action: "show_windows" }]],
+    // Built-in shortcuts.
+    ["close the tab", [{ action: "key", combos: ["ctrl+w"] }]],
+    ["Reload the page.", [{ action: "key", combos: ["F5"] }]],
+    ["go back", [{ action: "key", combos: ["alt+Left"] }]],
+    ["undo that", [{ action: "key", combos: ["ctrl+z"] }]],
+    ["zoom in", [{ action: "key", combos: ["ctrl+plus"] }]],
+    ["copy", [{ action: "key", combos: ["ctrl+c"] }]],
+    ["go to the address bar", [{ action: "key", combos: ["ctrl+l"] }]],
   ])("%j", async (raw, expected) => {
     expect(await steps(raw)).toEqual(expected);
   });
@@ -70,6 +96,8 @@ describe("built-in rules", () => {
     expect(await steps("press banana")).toBeUndefined();
     expect(await steps("what is the weather")).toBeUndefined();
     expect(await steps("go to workspace banana")).toBeUndefined(); // no such workspace
+    expect(await steps("close spotify")).toBeUndefined(); // not open
+    expect(await steps("move the calculator left")).toBeUndefined();
   });
 
   it("hears common mishearings of numbers", async () => {
@@ -96,4 +124,14 @@ describe("matchControl", () => {
     ["stop listening", "sleep"],
     ["go to workspace 3", undefined],
   ])("%j → %s", (raw, expected) => expect(matchControl(toUtterance(raw))).toBe(expected));
+});
+
+describe("shortcuts", () => {
+  it("every built-in shortcut is a valid key combo", async () => {
+    const { SHORTCUTS } = await import("../src/intent/shortcuts.ts");
+    const { parseCombo } = await import("../src/actions/keys.ts");
+    for (const shortcut of SHORTCUTS) {
+      for (const combo of shortcut.combos) expect(parseCombo(combo), combo).toBeDefined();
+    }
+  });
 });

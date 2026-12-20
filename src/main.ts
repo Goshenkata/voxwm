@@ -137,6 +137,14 @@ program
   });
 
 program
+  .command("windows")
+  .description("list the open windows on each workspace")
+  .action(async () => {
+    const { windowsText } = await import("./daemon/tools.ts");
+    console.log(await windowsText());
+  });
+
+program
   .command("transcribe")
   .description("run an audio file through voice detection and Whisper")
   .argument("<file>")
