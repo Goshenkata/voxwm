@@ -4,8 +4,8 @@ import type { BrowserServices } from "../browser/types.ts";
 import type { WindowInfo, WorkspaceInfo } from "../desktop/types.ts";
 import type { SessionServices } from "../sessions/types.ts";
 
-/** Commands about voxwm itself rather than the desktop. */
-export type ControlCommand = "stop" | "sleep" | "yes" | "no";
+/** Commands about voxwm itself rather than the desktop. "resume" continues an unfinished request. */
+export type ControlCommand = "stop" | "sleep" | "yes" | "no" | "resume";
 
 export type Intent =
   | { readonly kind: "plan"; readonly plan: Plan }
@@ -38,6 +38,10 @@ export interface ResolveContext {
   readonly history?: readonly string[];
   /** What the planner said was left to do, when it is asked to continue. */
   readonly remaining?: string;
+  /** The desktop view text, when the caller has just looked (the planner then doesn't look again). */
+  readonly view?: string;
+  /** The planner said it was done, but its last steps' effect couldn't be seen yet: check it. */
+  readonly verify?: boolean;
 }
 
 /** Turns an utterance into an intent, or returns undefined to let the next resolver try. */

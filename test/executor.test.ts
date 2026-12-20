@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { Executor, type SafetyPolicy } from "../src/actions/executor.ts";
 import { actionHandlers } from "../src/actions/handlers.ts";
 import type { Plan, PlanOrigin, Step } from "../src/actions/schema.ts";
-import type { BrowserName, PageControl, TabSource } from "../src/browser/types.ts";
+import {
+  type BrowserName,
+  describePageAction,
+  type PageControl,
+  StaleRefError,
+  type TabSource,
+} from "../src/browser/types.ts";
 import { CancelledError } from "../src/core/types.ts";
 import type { ElementLocator } from "../src/vision/locator.ts";
 import { fakeApps, fakeBrowser, fakeDesktop, TABS, windowInfo } from "./helpers.ts";
@@ -163,6 +169,66 @@ describe("Executor", () => {
     await run("rule", { action: "click", target: "Sign in" });
     expect(clicked).toEqual(["firefox: Sign in"]);
     expect(calls).toEqual([]); // no pointer move, no question
+  });
+
+  it("clicks a numbered page element, and confirms it first when planned", async () => {
+    const acted: string[] = [];
+    const { run, calls } = setup({
+      page: {
+        handles: (b) => b === "firefox",
+        act: async (b, action) => void acted.push(`${b}: ${describePageAction(action)}`),
+      },
+    });
+    await run("planner", { action: "click", ref: 12 });
+    expect(acted).toEqual(["firefox: click [12]"]);
+    expect(calls).toEqual(["asked: click [12]?"]);
+  });
+
+  it("types into, presses keys on, scrolls and selects page elements", async () => {
+    const acted: string[] = [];
+    const { run, calls } = setup({
+      page: {
+        handles: () => true,
+        act: async (_b, action) => void acted.push(describePageAction(action)),
+      },
+    });
+    await run("rule", { action: "type", ref: 14, text: "jazz", submit: true });
+    await run("rule", { action: "key", ref: 14, combos: ["Escape"] });
+    await run("rule", { action: "scroll", ref: 3, direction: "down" });
+    await run("rule", { action: "select", ref: 7, option: "Newest" });
+    expect(acted).toEqual([
+      'type into [14] "jazz"',
+      "focus [14]",
+      "scroll down 5 at [3]",
+      'select "Newest" in [7]',
+    ]);
+    expect(calls).toEqual(["key: Return", "key: Escape"]); // the page typed; Enter and Escape are real keys
+  });
+
+  it("fails clearly on a stale ref, or when no page is controllable, and falls back to the name", async () => {
+    const stale = async () => {
+      throw new StaleRefError(12);
+    };
+    const first = setup({ page: { handles: () => true, act: stale } });
+    await expect(first.run("rule", { action: "click", ref: 12 })).rejects.toThrow(/\[12\] is gone/);
+    const named: string[] = [];
+    const second = setup({
+      page: {
+        handles: () => true,
+        act: stale,
+        click: async (_b, target) => {
+          named.push(target);
+          return true;
+        },
+      },
+    });
+    await second.run("rule", { action: "click", ref: 12, target: "Play" });
+    expect(named).toEqual(["Play"]);
+    const none = setup();
+    await expect(none.run("rule", { action: "click", ref: 1 })).rejects.toThrow(/controllable/);
+    await expect(none.run("rule", { action: "select", ref: 1, option: "x" })).rejects.toThrow(
+      /controllable/,
+    );
   });
 
   it("falls back to vision when the page has no such element", async () => {

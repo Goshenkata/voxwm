@@ -5,9 +5,28 @@
  */
 import { z } from "zod";
 import { cleanTarget } from "./page.ts";
-import type { BrowserName, ExtensionChannel, PageControl } from "./types.ts";
+import {
+  type BrowserName,
+  type ExtensionChannel,
+  formatPageElement,
+  type PageAction,
+  type PageControl,
+  StaleRefError,
+} from "./types.ts";
 
 const MAX_ELEMENTS = 60;
+
+const ElementSchema = z.object({
+  ref: z.number().int(),
+  role: z.string(),
+  name: z.string(),
+  value: z.string().optional(),
+});
+const ActSchema = z.object({
+  ok: z.boolean(),
+  stale: z.boolean().optional(),
+  error: z.string().optional(),
+});
 
 export class ExtensionPageControl implements PageControl {
   readonly #channel: ExtensionChannel;
@@ -35,12 +54,25 @@ export class ExtensionPageControl implements PageControl {
     }
   }
 
-  async elements(browser: BrowserName, signal: AbortSignal): Promise<readonly string[]> {
-    const lines = await this.#channel
-      .request(browser, "pageElements", { limit: MAX_ELEMENTS }, signal)
+  async elements(
+    browser: BrowserName,
+    signal: AbortSignal,
+    limit = MAX_ELEMENTS,
+  ): Promise<readonly string[]> {
+    const items = await this.#channel
+      .request(browser, "pageElements", { limit }, signal)
       .catch(() => []);
-    const parsed = z.array(z.string()).safeParse(lines);
-    return parsed.success ? parsed.data.slice(0, MAX_ELEMENTS) : [];
+    const parsed = z.array(ElementSchema).safeParse(items);
+    return parsed.success ? parsed.data.slice(0, limit).map(formatPageElement) : [];
+  }
+
+  async act(browser: BrowserName, action: PageAction, signal: AbortSignal): Promise<void> {
+    const reply = await this.#channel.request(browser, "pageAct", { action }, signal);
+    const result = ActSchema.safeParse(reply);
+    if (!result.success) throw new Error("the page gave no answer");
+    if (result.data.ok) return;
+    if (result.data.stale) throw new StaleRefError(action.ref);
+    throw new Error(result.data.error ?? "the page action failed");
   }
 }
 
@@ -64,7 +96,14 @@ export class RoutedPageControl implements PageControl {
     return this.#for(browser)?.click(browser, target, signal) ?? Promise.resolve(false);
   }
 
-  elements(browser: BrowserName, signal: AbortSignal): Promise<readonly string[]> {
-    return this.#for(browser)?.elements(browser, signal) ?? Promise.resolve([]);
+  elements(browser: BrowserName, signal: AbortSignal, limit?: number): Promise<readonly string[]> {
+    return this.#for(browser)?.elements(browser, signal, limit) ?? Promise.resolve([]);
+  }
+
+  act(browser: BrowserName, action: PageAction, signal: AbortSignal): Promise<void> {
+    const control = this.#for(browser);
+    return control
+      ? control.act(browser, action, signal)
+      : Promise.reject(new Error(`no page control for ${browser}`));
   }
 }

@@ -18,7 +18,14 @@ import {
 import { decodeMessages, encodeMessage } from "../src/browser/native-messaging.ts";
 import { cleanTarget } from "../src/browser/page.ts";
 import { dryRunBrowser } from "../src/browser/services.ts";
-import type { BrowserName, ExtensionChannel, PageControl } from "../src/browser/types.ts";
+import {
+  type BrowserName,
+  describePageAction,
+  type ExtensionChannel,
+  formatPageElement,
+  type PageControl,
+  StaleRefError,
+} from "../src/browser/types.ts";
 import type { OllamaClient } from "../src/llm/ollama.ts";
 import { fakeBrowser, TABS, tab } from "./helpers.ts";
 
@@ -384,11 +391,48 @@ describe("page control through the extension", () => {
     expect(await refused.elements("firefox", signal())).toEqual([]);
   });
 
-  it("returns the element list and ignores malformed answers", async () => {
-    const good = new ExtensionPageControl(channel(() => ["link: English"]).c, ["firefox"]);
-    expect(await good.elements("firefox", signal())).toEqual(["link: English"]);
+  it("formats the numbered element list and ignores malformed answers", async () => {
+    const { c, requests } = channel(() => [
+      { ref: 1, role: "link", name: "English" },
+      { ref: 2, role: "textbox", name: 'Search "x"', value: "jazz" },
+      { ref: 3, role: "textbox", name: "Empty", value: "" },
+    ]);
+    const good = new ExtensionPageControl(c, ["firefox"]);
+    expect(await good.elements("firefox", signal(), 40)).toEqual([
+      '[1] link "English"',
+      `[2] textbox "Search 'x'" = "jazz"`,
+      '[3] textbox "Empty"',
+    ]);
+    expect(requests).toEqual(['firefox pageElements {"limit":40}']);
     const bad = new ExtensionPageControl(channel(() => ({ x: 1 })).c, ["firefox"]);
     expect(await bad.elements("firefox", signal())).toEqual([]);
+  });
+
+  it("sends ref actions to the extension and turns stale answers into StaleRefError", async () => {
+    const answers = [
+      { ok: true },
+      { ok: false, stale: true },
+      { ok: false, error: "not a select" },
+    ];
+    const { c, requests } = channel(() => answers.shift());
+    const page = new ExtensionPageControl(c, ["firefox"]);
+    await page.act("firefox", { kind: "fill", ref: 4, text: "jazz" }, signal());
+    expect(requests).toEqual(['firefox pageAct {"action":{"kind":"fill","ref":4,"text":"jazz"}}']);
+    await expect(page.act("firefox", { kind: "click", ref: 9 }, signal())).rejects.toBeInstanceOf(
+      StaleRefError,
+    );
+    await expect(
+      page.act("firefox", { kind: "select", ref: 2, option: "x" }, signal()),
+    ).rejects.toThrow("not a select");
+    const odd = new ExtensionPageControl(channel(() => "?").c, ["firefox"]);
+    await expect(odd.act("firefox", { kind: "focus", ref: 1 }, signal())).rejects.toThrow();
+  });
+
+  it("formats page elements and actions", () => {
+    expect(formatPageElement({ ref: 12, role: "button", name: "Play" })).toBe('[12] button "Play"');
+    expect(describePageAction({ kind: "scroll", ref: 3, direction: "down", amount: 2 })).toBe(
+      "scroll down 2 at [3]",
+    );
   });
 
   it("routes each browser to the control that handles it", async () => {
@@ -396,6 +440,7 @@ describe("page control through the extension", () => {
       handles: (b) => b === name,
       click: async () => true,
       elements: async () => [`from ${name}`],
+      act: async () => {},
     });
     const routed = new RoutedPageControl([control("chromium"), control("firefox")]);
     expect(await routed.elements("firefox", signal())).toEqual(["from firefox"]);

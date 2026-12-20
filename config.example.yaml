@@ -60,12 +60,15 @@ browser:
   # Chromium remote debugging (--remote-debugging-port=9222): click page elements by name.
   # Any program on this computer can control a browser with this port open.
   cdp_url: http://127.0.0.1:9222
+  media:                    # "next video" / "previous video" on players that set no media session handler
+    next_key: shift+n       # YouTube's own keys
+    previous_key: shift+p
 
 # What the planner is told about each kind of window. `voxwm view` prints it.
 integrations:
   browser:
     tabs_per_window: 12
-    page_items: 40          # buttons and links of the focused page
+    page_items: 40          # numbered buttons, links and fields of the focused page
   kitty:
     # kitty.conf needs:  allow_remote_control socket-only
     #                    listen_on unix:${XDG_RUNTIME_DIR}/kitty
@@ -177,6 +180,15 @@ macros:
   #   steps:
   #     - { action: focus_workspace, workspace: 3 }
   #     - { action: launch, app: kitty }
+
+# Multi-step requests ("play some jazz on youtube"): the planner looks at the desktop, acts, and
+# checks the result in rounds until the request is done. When it gives up you get a notification
+# with what's left; say "keep going" within resume_ms to try again from there.
+agent:
+  max_rounds: 8           # most look-plan-act rounds per request
+  time_budget_ms: 45000   # give up after this long
+  history_rounds: 4       # rounds of history the planner is shown
+  resume_ms: 120000       # how long "keep going" can pick up an unfinished request
 
 ui:
   notify: true

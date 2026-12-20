@@ -5,7 +5,12 @@
  */
 import { formatCombo, parseComboSequence } from "../actions/keys.ts";
 import type { Plan, Step, WindowOp } from "../actions/schema.ts";
-import { type BrowserName, MAX_HISTORY_STEPS } from "../browser/types.ts";
+import {
+  type BrowserName,
+  MAX_HISTORY_STEPS,
+  MAX_SEEK_SECONDS,
+  type MediaOp,
+} from "../browser/types.ts";
 import type { Direction } from "../core/types.ts";
 import type { WindowInfo } from "../desktop/types.ts";
 import { normalizeText, parseNumber } from "./normalize.ts";
@@ -157,6 +162,89 @@ function historyStep(
   });
 }
 
+const MEDIA_THING =
+  "(?:the |this |that |my )?(?:video|music|song|track|audio|media|playback|podcast)";
+const TENS: Readonly<Record<string, number>> = {
+  twenty: 20,
+  thirty: 30,
+  forty: 40,
+  fifty: 50,
+  sixty: 60,
+  ninety: 90,
+};
+
+/** "30", "thirty", "a" → a number of units; undefined for anything else. */
+function spokenAmount(word: string): number | undefined {
+  if (/^\d{1,3}$/.test(word)) return Number(word);
+  if (word === "a" || word === "an") return 1;
+  return TENS[word] ?? parseNumber(word);
+}
+
+/** "skip ahead 30 seconds", "rewind a minute" → a seek step; undefined when the number is unclear. */
+function seekStep(u: Utterance, back: boolean, amount: string, unit: string): Intent | undefined {
+  const count = spokenAmount(amount);
+  if (count === undefined || count < 1) return undefined;
+  const seconds = count * (unit.startsWith("min") ? 60 : 1);
+  if (seconds > MAX_SEEK_SECONDS) return undefined;
+  return plan(u, { action: "media", op: "seek", seconds: back ? -seconds : seconds });
+}
+
+const mediaStep = (u: Utterance, op: MediaOp) => plan(u, { action: "media", op });
+const SEEK_AMOUNT = "(\\w+) (seconds?|secs?|minutes?|mins?)";
+
+/**
+ * Playback keywords, only as whole phrases: "play" alone or with "the video" is a media step, while
+ * "play some jazz" names something to find and goes to the planner.
+ */
+const MEDIA_RULES: readonly Rule[] = [
+  {
+    id: "media:play",
+    pattern: new RegExp(`^(?:play|resume|unpause|keep playing)(?: (?:it|${MEDIA_THING}))?$`),
+    build: (_m, u) => mediaStep(u, "play"),
+  },
+  {
+    id: "media:pause",
+    pattern: new RegExp(`^pause(?: (?:it|${MEDIA_THING}))?$|^stop (?:playing|${MEDIA_THING})$`),
+    build: (_m, u) => mediaStep(u, "pause"),
+  },
+  {
+    id: "media:next",
+    pattern: new RegExp(
+      `^(?:play |go to |skip to )?(?:the )?next (?:video|track|song|episode)$|^skip(?: ${MEDIA_THING})?$`,
+    ),
+    build: (_m, u) => mediaStep(u, "next"),
+  },
+  {
+    id: "media:previous",
+    pattern: /^(?:play |go to |skip to )?(?:the )?(?:previous|last) (?:video|track|song|episode)$/,
+    build: (_m, u) => mediaStep(u, "previous"),
+  },
+  {
+    id: "media:seek-forward",
+    pattern: new RegExp(
+      `^(?:skip|seek|jump|fast forward|forward|go)(?: (?:ahead|forward|on))?(?: by)? ${SEEK_AMOUNT}$`,
+    ),
+    build: (m, u) => seekStep(u, false, m[1] ?? "", m[2] ?? ""),
+  },
+  {
+    id: "media:seek-back",
+    pattern: new RegExp(
+      `^(?:rewind|back|(?:skip|seek|jump|go|move) (?:back|backwards?))(?: by)? ${SEEK_AMOUNT}$`,
+    ),
+    build: (m, u) => seekStep(u, true, m[1] ?? "", m[2] ?? ""),
+  },
+  {
+    id: "media:mute",
+    pattern: new RegExp(`^mute(?: (?:it|${MEDIA_THING}|the sound|the volume))?$`),
+    build: (_m, u) => mediaStep(u, "mute"),
+  },
+  {
+    id: "media:unmute",
+    pattern: new RegExp(`^unmute(?: (?:it|${MEDIA_THING}|the sound|the volume))?$`),
+    build: (_m, u) => mediaStep(u, "unmute"),
+  },
+];
+
 const BROWSER_RULES: readonly Rule[] = [
   {
     id: "history",
@@ -209,6 +297,23 @@ const BROWSER_RULES: readonly Rule[] = [
       const url = spokenAddress(u);
       // "open X" gets a new tab; "go to X" replaces the current page.
       return url ? plan(u, { action: "open_url", url, new_tab: m[1] === "open" }) : undefined;
+    },
+  },
+  {
+    // Playing needs the results first: the planner picks a video in the next round and checks
+    // that it plays. Searching ends at the results.
+    id: "youtube",
+    pattern:
+      /^(play|put on|watch|search(?: for)?|find|look up) (?:me )?(.+?) (?:on|from) youtube$|^(play|put on|watch) (?:a )?youtube videos? (?:about|of|on|with) (.+)$/,
+    build: (m, u) => {
+      const verb = m[1] ?? m[3] ?? "";
+      const query = (m[2] ?? m[4] ?? "").replace(/^(?:some|a|an) /, "");
+      if (!query) return undefined;
+      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query).replace(/%20/g, "+")}`;
+      const open: Plan = { steps: [{ action: "open_url", url }], origin: "rule", request: u.raw };
+      if (/^(?:search|find|look)/.test(verb)) return { kind: "plan", plan: open };
+      const remaining = "play the video that best matches the request, and make sure it plays";
+      return { kind: "plan", plan: { ...open, continues: true, remaining } };
     },
   },
   {
@@ -303,7 +408,7 @@ function rawAfter(raw: string, words: RegExp): string {
 export const BUILTIN_RULES: readonly Rule[] = [
   {
     id: "stop",
-    pattern: /^(?:stop|cancel|abort|never ?mind|forget it)$/,
+    pattern: /^(?:stop|cancel|abort|never ?mind|forget it)(?: (?:it|that|this))?$/,
     build: () => control("stop"),
   },
   {
@@ -320,6 +425,12 @@ export const BUILTIN_RULES: readonly Rule[] = [
     id: "no",
     pattern: /^(?:no|nope|nah|don't|do not|negative|wrong)$/,
     build: () => control("no"),
+  },
+  {
+    // Not a control word: dictated "keep going" in a chat app stays the app's.
+    id: "resume",
+    pattern: /^(?:keep going|continue|carry on|go on|try again|finish (?:it|that|the job))$/,
+    build: () => control("resume"),
   },
   {
     id: "workspace",
@@ -384,6 +495,7 @@ export const BUILTIN_RULES: readonly Rule[] = [
     }),
   ),
   ...BROWSER_RULES,
+  ...MEDIA_RULES,
   ...SESSION_RULES,
   ...WINDOW_PHRASES.map(
     ([pattern, op]): Rule => ({
@@ -517,9 +629,9 @@ const CONTROL_RULES = BUILTIN_RULES.filter((r) => ["stop", "sleep", "yes", "no"]
  * Commands about voxwm itself ("stop", "yes"), recognised without any desktop state so the daemon
  * can act on them even while another command is still running.
  */
-export function matchControl(utterance: Utterance): ControlCommand | undefined {
+export function matchControl(utterance: Utterance): Exclude<ControlCommand, "resume"> | undefined {
   const rule = CONTROL_RULES.find((r) => r.pattern.test(utterance.text));
-  return rule?.id as ControlCommand | undefined;
+  return rule?.id as Exclude<ControlCommand, "resume"> | undefined;
 }
 
 /** Verbs that start a second command after "and": "open firefox and play some music". */

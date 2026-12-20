@@ -9,7 +9,7 @@ import type { Step } from "../src/actions/schema.ts";
 import type { AppCatalog } from "../src/apps/catalog.ts";
 import { NO_TABS } from "../src/browser/bridge.ts";
 import { FuzzyTabMatcher } from "../src/browser/match.ts";
-import { NO_PAGE } from "../src/browser/types.ts";
+import { NO_MEDIA, NO_PAGE } from "../src/browser/types.ts";
 import { DesktopView } from "../src/integrations/view.ts";
 import { toUtterance } from "../src/intent/normalize.ts";
 import { OllamaPlanner } from "../src/intent/planner.ts";
@@ -129,7 +129,7 @@ const CASES: [string, Check][] = [
   ],
   [
     "click the sign in button",
-    (s) => s.length === 1 && s[0]?.action === "click" && /sign in/i.test(s[0].target),
+    (s) => s.length === 1 && s[0]?.action === "click" && /sign in/i.test(s[0].target ?? ""),
   ],
   ["what's the weather like", (s) => s.length === 0],
   ["tell me a joke", (s) => s.length === 0],
@@ -179,6 +179,7 @@ for (const spec of process.argv.slice(2).map(parseSpec)) {
           matcher: new FuzzyTabMatcher(0.4),
           strictMatcher: new FuzzyTabMatcher(0.4),
           page: NO_PAGE,
+          media: NO_MEDIA,
         },
         sessions: NO_SESSIONS,
         signal: AbortSignal.timeout(180_000),

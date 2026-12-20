@@ -20,7 +20,8 @@ mic ─pw-record─▶ Silero VAD ─▶ utterance ─▶ whisper-server ─▶ 
 | | |
 |---|---|
 | `$mod+c` or click the bar icon | listening on / off (the microphone is closed when off) |
-| `$mod+Escape`, right-click, or say "stop" | cancel the running command |
+| `$mod+Escape`, right-click, or say "stop" / "cancel that" | cancel the running command |
+| "keep going" / "continue" | pick up the last request that stopped before it was done (for 2 minutes) |
 | "yes" / "no" | answer a confirmation (planned Enter, destructive shortcuts or clicks) |
 | "stop listening" | microphone off |
 
@@ -53,6 +54,7 @@ Any window phrase can name an open window by app or title; without one it acts o
 | Addresses | "open github.com" (new tab), "go to archlinux dot org" (this tab) |
 | Search | "search for arch linux wiki" (the browser's default search engine) |
 | History | "go back", "go forward", "go back 2 pages", "go forward in history", "go back in firefox" (uses the browser extension when a connected browser is focused or named; falls back to `Alt+Left` / `Alt+Right` in other apps or when the extension isn't connected) |
+| Media | "play", "pause", "resume", "next video", "previous song", "skip ahead 30 seconds", "rewind a minute", "mute", "unmute" (on the focused browser's video or audio through the extension or, in Chromium, the debugging port; `media: playing 1:23 / 4:05` shows under the window in `voxwm view`. With no browser in front or no media on the page it presses the system media keys; "next" uses the page's media session handler if voxwm saw it set, else `browser.media.next_key`. A blocked autoplay is reported as an error) |
 | Clicks | "click English", "click the sign in button", "click the search box" (found by name on the page, no screenshot) |
 
 A tab name is matched as text first (Fuse.js), then by meaning with EmbeddingGemma through Ollama,
@@ -118,8 +120,9 @@ window what its **integration** knows:
 Workspace 9 (current):
   firefox "Adele - YouTube — Mozilla Firefox" (right, focused)
       tab 1: Adele - YouTube (youtube.com) [current]
-      page: link "Adele - Someone Like You (Official Music Video) 4 minutes, 4"
-      page: button "Search"
+      [1] textbox "Search" = "adele"
+      [2] button "Search"
+      [3] link "Adele - Someone Like You (Official Music Video) 4 minutes, 4"
   kitty "~" (left)
 ```
 
@@ -127,7 +130,13 @@ Workspace 9 (current):
   Resize by voice: "make this bigger", "make firefox smaller", "make it wider by 20 percent",
   "make the terminal 30 percent wide", "make this take up 70 percent of the screen" (instant),
   or "give the browser most of the screen" (AI).
-- **Browser:** each window's tabs (12 at most), and the focused page's buttons and links (40).
+- **Browser:** each window's tabs (12 at most), and the focused page's buttons, links and fields
+  (40), numbered for the one view: `[3] link "…"`, `[1] textbox "Search" = "adele"` (a field's
+  value is shown, never a password's). The on-screen ones come first, top to bottom. The planner
+  acts on them by number (`click`, `type`, `key`, `scroll` with a `ref`, and `select`), which
+  works in Chromium (CDP) and Firefox (the extension). A number only lasts until the next view; a
+  stale one fails with a clear error and the planner looks again. Naming an item by its text still
+  works too. The Firefox extension needs `voxwm browser install` again after this update.
 - **kitty:** the working directory, the running command, or at the prompt the last command, its
   exit code and the last 10 lines of its output (3 for terminals not in front). Full-screen
   programs (vim, htop) show only their name. So "that folder doesn't exist, list /etc instead" or
@@ -162,9 +171,14 @@ model only, but it is in the prompt, so anything printed in a terminal (a token,
 echoed by mistake) is too.
 
 `launch` waits for the new window (up to 5 s) and can place it ("open a terminal on the right").
-When later steps depend on a page that hasn't loaded (search results), the planner says what's
-left; voxwm runs the first steps, waits for the page to settle and asks again with only that, up
-to 4 rounds: "play some Adele on YouTube" opens the results, then clicks a video.
+Multi-step requests run in rounds of look, act, check. When later steps depend on what it can't
+see yet (search results), the planner says what's left; voxwm runs the first steps, waits for the
+page to settle, looks at the desktop again and asks the planner, with what was done so far, to
+judge the result and plan the rest. A finish after a click is checked with one more look.
+"play some Adele on YouTube" opens the results (a fixed phrase), then the planner clicks a video,
+sees it paused, plays it, and sees it playing. It gives up after `agent.max_rounds` (8) rounds,
+`agent.time_budget_ms` (45 s), the same steps on the same screen, or two failed rounds in a row,
+and then a notification says what's left; "keep going" tries again from there.
 
 ## Commands
 

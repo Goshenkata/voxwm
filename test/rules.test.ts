@@ -213,6 +213,66 @@ describe("history rules", () => {
   ])("%j is left to the planner", async (raw) => expect(await steps(raw)).toBeUndefined());
 });
 
+describe("media rules", () => {
+  const media = (op: string, seconds?: number): Step[] => [
+    { action: "media", op, ...(seconds === undefined ? {} : { seconds }) } as Step,
+  ];
+
+  it.each<[string, Step[]]>([
+    ["play", media("play")],
+    ["Play.", media("play")],
+    ["resume", media("play")],
+    ["play the video", media("play")],
+    ["unpause it", media("play")],
+    ["pause", media("pause")],
+    ["Pause the music.", media("pause")],
+    ["stop playing", media("pause")],
+    ["next video", media("next")],
+    ["next track", media("next")],
+    ["play the next song", media("next")],
+    ["skip this video", media("next")],
+    ["skip", media("next")],
+    ["previous video", media("previous")],
+    ["play the previous track", media("previous")],
+    ["skip ahead 30 seconds", media("seek", 30)],
+    ["skip forward 10 seconds", media("seek", 10)],
+    ["skip 15 seconds", media("seek", 15)],
+    ["fast forward thirty seconds", media("seek", 30)],
+    ["skip ahead a minute", media("seek", 60)],
+    ["forward two minutes", media("seek", 120)],
+    ["skip back 10 seconds", media("seek", -10)],
+    ["go back 30 seconds", media("seek", -30)],
+    ["rewind a minute", media("seek", -60)],
+    ["back 5 seconds", media("seek", -5)],
+    ["mute", media("mute")],
+    ["mute the video", media("mute")],
+    ["unmute", media("unmute")],
+    ["unmute it", media("unmute")],
+  ])("%j", async (raw, expected) => expect(await steps(raw)).toEqual(expected));
+
+  it.each([
+    "play some jazz on youtube", // needs a search: the planner's job
+    "play jazz",
+    "play the video from yesterday",
+    "next tab",
+    "skip 90 minutes",
+    "skip ahead banana seconds",
+    "skip ahead 0 seconds",
+    "stop",
+    "continue", // "keep going" belongs to the agent loop
+  ])("%j is not a media step", async (raw) => {
+    const result = await steps(raw);
+    expect(result?.some((step) => step.action === "media") ?? false).toBe(false);
+  });
+
+  it("leaves history alone", async () => {
+    expect(await steps("go back")).toEqual([{ action: "history", direction: "back" }]);
+    expect(await steps("go back 2 pages")).toEqual([
+      { action: "history", direction: "back", count: 2 },
+    ]);
+  });
+});
+
 describe("apps by role", () => {
   const withKitty = [...windows, windowInfo({ id: 9, app: "kitty", title: "~", workspace: "4" })];
   const stepsIn = async (raw: string) => {

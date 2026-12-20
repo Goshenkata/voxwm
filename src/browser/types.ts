@@ -1,4 +1,5 @@
 /** What voxwm knows about browsers: their tabs, through the voxwm extension. */
+import type { KeyCombo } from "../actions/keys.ts";
 import type { ItemMatcher } from "../util/match.ts";
 
 export const BROWSER_NAMES = ["chromium", "firefox"] as const;
@@ -54,14 +55,143 @@ export interface ExtensionChannel {
   request(browser: BrowserName, op: string, args: object, signal: AbortSignal): Promise<unknown>;
 }
 
-/** Control of the page in a browser's focused window (clicks by element name). */
+/** An interactive element of the focused page, numbered for the duration of one view. */
+export interface PageElement {
+  readonly ref: number;
+  /** "button", "link", "textbox", "checkbox", "combobox"… */
+  readonly role: string;
+  readonly name: string;
+  /** Current value of a field, a select's chosen option. Never a password's. */
+  readonly value?: string | undefined;
+}
+
+/** '[12] button "Play"' or '[14] textbox "Search" = "jazz"': one line of the planner's view. */
+export function formatPageElement({ ref, role, name, value }: PageElement): string {
+  const quoted = (text: string) => `"${text.replaceAll('"', "'")}"`;
+  return `[${ref}] ${role} ${quoted(name)}${value ? ` = ${quoted(value)}` : ""}`;
+}
+
+/** What a ref-based page action does to its element. */
+export type PageAction =
+  | { readonly kind: "click"; readonly ref: number }
+  | { readonly kind: "focus"; readonly ref: number }
+  /** Replaces a text field's content, leaving it focused. */
+  | { readonly kind: "fill"; readonly ref: number; readonly text: string }
+  /** Picks an option of a select by its text or value. */
+  | { readonly kind: "select"; readonly ref: number; readonly option: string }
+  /** Scrolls the element, or the nearest scrollable box around it. `amount` is in wheel clicks. */
+  | {
+      readonly kind: "scroll";
+      readonly ref: number;
+      readonly direction: "left" | "right" | "up" | "down";
+      readonly amount: number;
+    };
+
+export function describePageAction(action: PageAction): string {
+  const at = `[${action.ref}]`;
+  switch (action.kind) {
+    case "click":
+      return `click ${at}`;
+    case "focus":
+      return `focus ${at}`;
+    case "fill":
+      return `type into ${at} "${action.text}"`;
+    case "select":
+      return `select "${action.option}" in ${at}`;
+    case "scroll":
+      return `scroll ${action.direction} ${action.amount} at ${at}`;
+  }
+}
+
+/** The ref no longer names an element: the page changed since the view it came from. */
+export class StaleRefError extends Error {
+  constructor(ref: number) {
+    super(`page element [${ref}] is gone or the page changed; look at the page again`);
+    this.name = "StaleRefError";
+  }
+}
+
+/** Control of the page in a browser's focused window (by element number or by name). */
 export interface PageControl {
   /** True if pages in this browser can be controlled. */
   handles(browser: BrowserName): boolean;
   /** Clicks the element best matching `target`; resolves false if none matches. */
   click(browser: BrowserName, target: string, signal: AbortSignal): Promise<boolean>;
-  /** Names of the visible links, buttons and fields, for the planner. */
-  elements(browser: BrowserName, signal: AbortSignal): Promise<readonly string[]>;
+  /**
+   * The page's interactive elements as numbered view lines (see formatPageElement), on-screen
+   * ones first. This starts a new view: refs of the previous view stop being valid.
+   */
+  elements(browser: BrowserName, signal: AbortSignal, limit?: number): Promise<readonly string[]>;
+  /** Acts on an element of the latest view; rejects with StaleRefError or a plain reason. */
+  act(browser: BrowserName, action: PageAction, signal: AbortSignal): Promise<void>;
+}
+
+export const MEDIA_OPS = [
+  "play",
+  "pause",
+  "toggle",
+  "next",
+  "previous",
+  "seek",
+  "mute",
+  "unmute",
+] as const;
+export type MediaOp = (typeof MEDIA_OPS)[number];
+/** Largest seek one request may make, in seconds, either way. */
+export const MAX_SEEK_SECONDS = 3600;
+
+/** The page refused a media command (blocked autoplay, nothing to seek): the message says why. */
+export class MediaError extends Error {
+  override readonly name = "MediaError";
+}
+
+export type MediaStatus = "playing" | "paused" | "ended" | "none";
+
+/** What the active tab's main audio or video element is doing. */
+export interface MediaState {
+  /** `none`: the page has no media element. */
+  readonly status: MediaStatus;
+  readonly muted: boolean;
+  /** Seconds into the media. */
+  readonly currentTime: number;
+  /** Seconds; undefined for live streams and media that hasn't loaded. */
+  readonly duration: number | undefined;
+  /** The browser refused to start it without a click (a play() we made, or autoplay on load). */
+  readonly autoplayBlocked: boolean;
+}
+
+export const NO_MEDIA_STATE: MediaState = {
+  status: "none",
+  muted: false,
+  currentTime: 0,
+  duration: undefined,
+  autoplayBlocked: false,
+};
+
+/**
+ * How a media command ended: `done`; `no-media` when the page has no element to act on; `no-handler`
+ * when next/previous found no media session handler on the page (so the caller tries a key).
+ */
+export type MediaOutcome = "done" | "no-media" | "no-handler";
+
+/** The page's audio and video in a browser's focused window. */
+export interface MediaControl {
+  /** True if pages in this browser can be asked about their media. */
+  handles(browser: BrowserName): boolean;
+  /** The main media element's state; `none` status when there is no element. */
+  state(browser: BrowserName, signal: AbortSignal): Promise<MediaState>;
+  /**
+   * Runs `op` on the main media element. `seconds` is the signed seek distance. Rejects with a
+   * readable error when the browser refuses, e.g. play() blocked by the autoplay policy.
+   */
+  command(
+    browser: BrowserName,
+    op: MediaOp,
+    seconds: number | undefined,
+    signal: AbortSignal,
+  ): Promise<MediaOutcome>;
+  /** Keys the page's own player listens for, used when it has no media session handler. */
+  readonly keys: Readonly<Record<"next" | "previous", KeyCombo>>;
 }
 
 /** The window-manager class of each browser, as i3 and Sway report it. */
@@ -88,10 +218,21 @@ export interface BrowserServices {
   /** Text only: for closing, where a wrong guess loses a tab. */
   readonly strictMatcher: TabMatcher;
   readonly page: PageControl;
+  readonly media: MediaControl;
 }
 
 export const NO_PAGE: PageControl = {
   handles: () => false,
   click: async () => false,
   elements: async () => [],
+  act: async () => {
+    throw new Error("no page control for this browser");
+  },
+};
+
+export const NO_MEDIA: MediaControl = {
+  handles: () => false,
+  state: async () => NO_MEDIA_STATE,
+  command: async () => "no-media",
+  keys: { next: { modifiers: ["shift"], key: "n" }, previous: { modifiers: ["shift"], key: "p" } },
 };
