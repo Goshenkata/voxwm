@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,7 @@ import { parseConfig } from "../src/config/load.ts";
 import { VoiceTargets } from "../src/integrations/dictation.ts";
 import {
   cleanFileQuery,
+  exactFileMatch,
   NO_EDITORS,
   pairVsCode,
   SocketVsCodeBridge,
@@ -555,6 +556,40 @@ describe("the socket protocol", () => {
   });
 });
 
+describe("exact file names", () => {
+  const file = (shown: string, open = false) => ({
+    path: `/p/${shown}`,
+    shown,
+    name: shown.split("/").at(-1) ?? shown,
+    open,
+    column: undefined,
+    depth: shown.split("/").length,
+  });
+  const files = [
+    file("scripts/bench-planner.ts"),
+    file("src/intent/planner.ts"),
+    file("README.md"),
+    file("docs/deep/README.md"),
+  ];
+
+  it("prefers the exact name over a longer fuzzy one", () => {
+    expect(exactFileMatch("planner dot ts", files)?.shown).toBe("src/intent/planner.ts");
+    expect(exactFileMatch("the readme", files)?.shown).toBe("README.md");
+    expect(exactFileMatch("planner", files)?.shown).toBe("src/intent/planner.ts");
+  });
+
+  it("leaves partial names and paths to the fuzzy match", () => {
+    expect(exactFileMatch("plan", files)).toBeUndefined();
+    expect(exactFileMatch("intent slash planner.ts", files)).toBeUndefined();
+  });
+
+  it("picks an open editor among several with the same name", () => {
+    expect(exactFileMatch("readme", [file("README.md"), file("docs/README.md", true)])?.shown).toBe(
+      "docs/README.md",
+    );
+  });
+});
+
 describe("settings and install", () => {
   it("has defaults and the example documents them", async () => {
     const raw = parse(await readFile(new URL("../config.example.yaml", import.meta.url), "utf8"));
@@ -570,18 +605,42 @@ describe("settings and install", () => {
     );
   });
 
-  it("copies the extension, replacing older copies and leaving others", async () => {
+  it("packs a .vsix and installs it with VS Code's own command", async () => {
     const dir = await mkdtemp(join(tmpdir(), "voxwm-vsc-ext-"));
     try {
-      const { mkdir } = await import("node:fs/promises");
-      await mkdir(join(dir, "voxwm.voxwm-vscode-0.0.1"));
-      await mkdir(join(dir, "other.ext-1.0.0"));
-      const result = await installVsCodeExtension(dir);
-      expect((await readdir(dir)).sort()).toEqual([
-        "other.ext-1.0.0",
-        `voxwm.voxwm-vscode-${result.version}`,
+      const { run } = await import("../src/util/process.ts");
+      const calls: string[][] = [];
+      const result = await installVsCodeExtension({
+        code: "codium",
+        extensionsDir: join(dir, "exts"),
+        outDir: dir,
+        run: async (command: string, args: readonly string[]) => {
+          if (command === "bsdtar") return run(command, args);
+          calls.push([command, ...args]);
+        },
+      });
+      expect(result.id).toBe("voxwm.voxwm-vscode");
+      expect(calls).toEqual([
+        [
+          "codium",
+          "--extensions-dir",
+          join(dir, "exts"),
+          "--install-extension",
+          result.vsix,
+          "--force",
+        ],
       ]);
-      expect(await readdir(result.dir)).toEqual(["extension.js", "package.json"]);
+      const entries = (await run("bsdtar", ["-tf", result.vsix])).toString().trim().split("\n");
+      expect(entries.sort()).toEqual([
+        "[Content_Types].xml",
+        "extension.vsixmanifest",
+        "extension/extension.js",
+        "extension/package.json",
+      ]);
+      const manifest = (
+        await run("bsdtar", ["-xOf", result.vsix, "extension.vsixmanifest"])
+      ).toString();
+      expect(manifest).toContain(`Version="${result.version}" Publisher="voxwm"`);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

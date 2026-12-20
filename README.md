@@ -54,7 +54,7 @@ Any window phrase can name an open window by app or title; without one it acts o
 | Addresses | "open github.com" (new tab), "go to archlinux dot org" (this tab) |
 | Search | "search for arch linux wiki" (the browser's default search engine) |
 | History | "go back", "go forward", "go back 2 pages", "go forward in history", "go back in firefox" (uses the browser extension when a connected browser is focused or named; falls back to `Alt+Left` / `Alt+Right` in other apps or when the extension isn't connected) |
-| Media | "play", "pause", "resume", "next video", "previous song", "skip ahead 30 seconds", "rewind a minute", "mute", "unmute" (on the focused browser's video or audio through the extension or, in Chromium, the debugging port; `media: playing 1:23 / 4:05` shows under the window in `voxwm view`. With no browser in front or no media on the page it presses the system media keys; "next" uses the page's media session handler if voxwm saw it set, else `browser.media.next_key`. A blocked autoplay is reported as an error) |
+| Media | "play", "pause", "resume", "next video", "previous song", "skip ahead 30 seconds", "rewind a minute", "mute", "unmute" (on the focused browser's video or audio through the extension or, in Chromium, the debugging port; `media: playing 1:23 / 4:05` shows under the window in `voxwm view`. With no browser in front or no media on the page it presses the system media keys; "next" uses the page's media session handler if voxwm saw it set, else `browser.media.next_key`. When the browser blocks a script from starting playback, voxwm presses the player's own play key (`browser.media.play_key`, YouTube's `k`) and checks that it plays; if it still won't, it reports an error. Firefox: allow autoplay for the site under Settings → Privacy & Security → Permissions → Autoplay) |
 | Clicks | "click English", "click the sign in button", "click the search box" (found by name on the page, no screenshot) |
 
 A tab name is matched as text first (Fuse.js), then by meaning with EmbeddingGemma through Ollama,
@@ -207,7 +207,7 @@ voxwm fetch-models        download the Silero model (pinned, hash-checked)
 voxwm config              print (and create) the settings file path
 voxwm browser install [--chromium-flags]   set up the browser extensions and native messaging
 voxwm browser tabs        list the tabs of every connected browser
-voxwm vscode install [--extensions-dir <dir>]   copy the companion extension into VS Code
+voxwm vscode install [--code <cmd>] [--extensions-dir <dir>]   pack the companion extension and install it
 ```
 
 ## Settings
@@ -299,8 +299,11 @@ as a remote shell or a file printed with `cat`.
 
 ### VS Code setup
 
-`voxwm vscode install` copies `extension-vscode/` (two plain JavaScript files, no build) into
-`~/.vscode/extensions/`; restart VS Code. Each window then listens on
+`voxwm vscode install` packs `extension-vscode/` (two plain JavaScript files, no build) as a
+`.vsix` in `~/.local/share/voxwm/extension/` and installs it with `code --install-extension`
+(`--code codium` for VSCodium). Copying the folder into `~/.vscode/extensions/` by hand doesn't
+work: VS Code marks extensions missing from its own `extensions.json` as removed. Reload open
+windows (Developer: Reload Window) to start it there. Each window then listens on
 `$XDG_RUNTIME_DIR/voxwm-vscode-<pid>.sock` (mode 0600, your user only). The extension reads open
 editors, folder and file names, never file contents; the one command it will run for voxwm is the
 focus command of a chat panel (a fixed list). Windows are paired with the window manager's by the
@@ -382,3 +385,7 @@ npm run check             # tsc + biome
 - The 2B vision model finds large targets but misses small text (it put the bar clock in the wrong
   place). Planned clicks move the pointer first and ask before clicking.
 - The planner sees window titles and app names, not the screen, unless a step is a click.
+- Firefox can block YouTube from starting even on real key presses and clicks; until autoplay is
+  allowed for the site, "play" there fails with an error (Chromium plays).
+- With no browser window in front, "play" and "pause" press the system media keys, which reach
+  whatever is playing anywhere (a video in another workspace's browser too).
