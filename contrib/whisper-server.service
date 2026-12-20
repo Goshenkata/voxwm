@@ -1,0 +1,13 @@
+# ~/.config/systemd/user/whisper-server.service
+# Enable: systemctl --user enable --now whisper-server
+[Unit]
+Description=whisper.cpp speech-to-text server for voxwm
+After=default.target
+
+[Service]
+ExecStart=/usr/bin/whisper-server --host 127.0.0.1 --port 8178 --model %h/.local/share/whisper/ggml-small.bin
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,89 @@
+/** Runs a plan's steps in order, asking for confirmation where the safety policy says to. */
+import type { AppCatalog } from "../apps/catalog.ts";
+import { CancelledError } from "../core/types.ts";
+import type { Desktop } from "../desktop/types.ts";
+import { lazySnapshot } from "../intent/router.ts";
+import type { DesktopSnapshot } from "../intent/types.ts";
+import type { ElementLocator } from "../vision/locator.ts";
+import type {
+  ActionContext,
+  ActionHandler,
+  ActionHandlers,
+  Risk,
+  RiskContext,
+} from "./handlers.ts";
+import type { Plan, Step } from "./schema.ts";
+
+export interface SafetyPolicy {
+  readonly confirm: "risky" | "never";
+  readonly terminals: readonly string[];
+}
+
+/** Asks the user a yes/no question; resolves false on no, timeout or cancel. */
+export type Confirm = (question: string, signal: AbortSignal) => Promise<boolean>;
+
+export interface ExecutorDeps {
+  readonly desktop: Desktop;
+  readonly apps: AppCatalog;
+  readonly locator: ElementLocator;
+  readonly handlers: ActionHandlers;
+  readonly policy: SafetyPolicy;
+  readonly confirm: Confirm;
+  readonly onStep?: (description: string) => void;
+}
+
+export class Executor {
+  readonly #deps: ExecutorDeps;
+
+  constructor(deps: ExecutorDeps) {
+    this.#deps = deps;
+  }
+
+  describe(step: Step): string {
+    return this.#handler(step).describe(step);
+  }
+
+  async execute(plan: Plan, signal: AbortSignal): Promise<void> {
+    const { desktop, apps, locator, policy, confirm, onStep } = this.#deps;
+    const terminals = new Set(policy.terminals.map((t) => t.toLowerCase()));
+    for (const step of plan.steps) {
+      signal.throwIfAborted();
+      // A fresh view per step: earlier steps may have moved focus or opened windows.
+      const snapshot = lazySnapshot(desktop.wm, signal);
+      const handler = this.#handler(step);
+      const description = handler.describe(step);
+      const risk =
+        policy.confirm === "never"
+          ? "safe"
+          : await this.#risk(handler, step, plan, snapshot, terminals);
+      const gate = async (question = `${description}?`) => {
+        if (risk === "safe") return;
+        if (!(await confirm(question, signal))) throw new CancelledError("not confirmed");
+      };
+      const context: ActionContext = { desktop, apps, locator, signal, snapshot, gate };
+      onStep?.(description);
+      if (!handler.gatesItself) await gate();
+      await handler.run(step, context);
+    }
+  }
+
+  async #risk(
+    handler: ActionHandler<Step>,
+    step: Step,
+    plan: Plan,
+    snapshot: () => Promise<DesktopSnapshot>,
+    terminals: ReadonlySet<string>,
+  ): Promise<Risk> {
+    const context: RiskContext = {
+      origin: plan.origin,
+      focused: (await snapshot()).focused,
+      isTerminal: (app) => terminals.has(app.toLowerCase()),
+    };
+    return handler.risk(step, context);
+  }
+
+  /** The handler for a step. The cast is safe: handlers are keyed by the step's own action. */
+  #handler(step: Step): ActionHandler<Step> {
+    return this.#deps.handlers[step.action] as ActionHandler<Step>;
+  }
+}

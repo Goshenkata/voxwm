@@ -1,0 +1,65 @@
+/** Finds a described element on the focused monitor with a vision model. */
+import { z } from "zod";
+import type { Point, Rect } from "../core/types.ts";
+import type { Desktop } from "../desktop/types.ts";
+import type { OllamaClient } from "../llm/ollama.ts";
+
+export interface ElementLocator {
+  /** A point in layout coordinates, or undefined when the element is not visible. */
+  locate(target: string, signal: AbortSignal): Promise<Point | undefined>;
+}
+
+/** Qwen-VL models point in coordinates normalised to 0..1000 across the image. */
+const Located = z.object({
+  found: z.boolean(),
+  x: z.number().int().min(0).max(1000),
+  y: z.number().int().min(0).max(1000),
+});
+
+export function toScreen(rect: Rect, x: number, y: number): Point {
+  return { x: rect.x + (x / 1000) * rect.width, y: rect.y + (y / 1000) * rect.height };
+}
+
+export interface VisionOptions {
+  readonly model: string;
+  readonly contextLength?: number | undefined;
+  readonly timeoutMs: number;
+}
+
+export class OllamaVisionLocator implements ElementLocator {
+  readonly #desktop: Desktop;
+  readonly #ollama: OllamaClient;
+  readonly #options: VisionOptions;
+
+  constructor(desktop: Desktop, ollama: OllamaClient, options: VisionOptions) {
+    this.#desktop = desktop;
+    this.#ollama = ollama;
+    this.#options = options;
+  }
+
+  async locate(target: string, signal: AbortSignal): Promise<Point | undefined> {
+    const output = await this.#desktop.wm.focusedOutput(signal);
+    const png = await this.#desktop.screen.capture(output.rect, signal);
+    const answer = await this.#ollama.structured(Located, {
+      model: this.#options.model,
+      contextLength: this.#options.contextLength,
+      timeoutMs: this.#options.timeoutMs,
+      signal,
+      maxTokens: 60,
+      messages: [
+        {
+          role: "user",
+          content: `Find the center of: ${target}. Reply with JSON {"found": true, "x": ..., "y": ...} using coordinates normalized from 0 to 1000 with the origin at the top left, or {"found": false, "x": 0, "y": 0} if it is not visible.`,
+          images: [png.toString("base64")],
+        },
+      ],
+    });
+    return answer.found ? toScreen(output.rect, answer.x, answer.y) : undefined;
+  }
+}
+
+export class DisabledLocator implements ElementLocator {
+  async locate(): Promise<Point | undefined> {
+    throw new Error("clicking on screen elements needs vision.enabled in the settings");
+  }
+}

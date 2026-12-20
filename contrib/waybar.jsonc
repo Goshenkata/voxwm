@@ -1,0 +1,7 @@
+// Add "custom/voxwm" to modules-right.
+"custom/voxwm": {
+  "exec": "~/.local/bin/voxwm status --follow --format waybar",
+  "return-type": "json",
+  "on-click": "~/.local/bin/voxwm toggle",
+  "on-click-right": "~/.local/bin/voxwm stop"
+},

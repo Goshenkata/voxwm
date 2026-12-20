@@ -1,0 +1,154 @@
+/**
+ * Every action voxwm can take, as one zod schema each. The same schemas validate planner output,
+ * user macros in the config, and give the planner its JSON schema. To add an action: add its
+ * schema here, list it in StepSchema, and add its handler in handlers.ts (the compiler insists).
+ */
+import { z } from "zod";
+import { DIRECTIONS, MOUSE_BUTTONS } from "../core/types.ts";
+import { CANONICAL_COMBO_PATTERN, parseCombo } from "./keys.ts";
+
+const Direction = z.enum(DIRECTIONS);
+
+const WorkspaceRef = z
+  .union([z.number().int().min(0).max(99), z.string().min(1).max(40)])
+  .describe("workspace number, or its name");
+
+export const FocusWorkspace = z
+  .object({ action: z.literal("focus_workspace"), workspace: WorkspaceRef })
+  .describe("Switch to a workspace.");
+
+export const MoveToWorkspace = z
+  .object({
+    action: z.literal("move_to_workspace"),
+    workspace: WorkspaceRef,
+    follow: z.boolean().optional().describe("also switch to that workspace"),
+  })
+  .describe("Move the focused window to a workspace.");
+
+export const FocusDirection = z
+  .object({ action: z.literal("focus_direction"), direction: Direction })
+  .describe("Focus the neighbouring window in a direction.");
+
+export const FocusWindow = z
+  .object({
+    action: z.literal("focus_window"),
+    query: z.string().min(1).max(80).describe("app name or words from the window title"),
+  })
+  .describe("Focus an open window by app or title.");
+
+export const MoveWindow = z
+  .object({ action: z.literal("move_window"), direction: Direction })
+  .describe("Move the focused window in a direction.");
+
+export const WINDOW_OPS = [
+  "fullscreen",
+  "floating",
+  "sticky",
+  "close",
+  "split_horizontal",
+  "split_vertical",
+  "layout_tabbed",
+  "layout_stacking",
+  "layout_split",
+  "scratchpad_hide",
+  "scratchpad_show",
+] as const;
+export type WindowOp = (typeof WINDOW_OPS)[number];
+
+export const WindowCommand = z
+  .object({ action: z.literal("window"), op: z.enum(WINDOW_OPS) })
+  .describe("Change the focused window or its layout. fullscreen, floating and sticky toggle.");
+
+export const Resize = z
+  .object({
+    action: z.literal("resize"),
+    change: z.enum(["grow", "shrink"]),
+    dimension: z.enum(["width", "height"]),
+    amount: z.number().int().min(1).max(50).optional().describe("percent of the screen"),
+  })
+  .describe("Resize the focused window.");
+
+export const Launch = z
+  .object({ action: z.literal("launch"), app: z.string().min(1).max(60) })
+  .describe("Open an installed application by name.");
+
+const ComboText = z
+  .string()
+  .min(1)
+  .max(40)
+  .refine((text) => parseCombo(text) !== undefined, "not a key combo like ctrl+t or Return")
+  // Only in the JSON schema the planner gets: validation above also accepts "Control T", "enter".
+  .meta({ pattern: CANONICAL_COMBO_PATTERN });
+
+export const Key = z
+  .object({
+    action: z.literal("key"),
+    combos: z
+      .array(ComboText)
+      .min(1)
+      .max(6)
+      .describe('key combos pressed in order, e.g. ["ctrl+t"] or ["ctrl+l", "ctrl+c"]'),
+  })
+  .describe("Press keys or shortcuts in the focused window.");
+
+export const TypeText = z
+  .object({
+    action: z.literal("type"),
+    text: z.string().min(1).max(500),
+    submit: z.boolean().optional().describe("press Enter afterwards"),
+  })
+  .describe("Type text into the focused window.");
+
+export const Scroll = z
+  .object({
+    action: z.literal("scroll"),
+    direction: Direction,
+    amount: z.number().int().min(1).max(30).optional().describe("wheel clicks, default 5"),
+  })
+  .describe("Scroll the window under the pointer.");
+
+export const Click = z
+  .object({
+    action: z.literal("click"),
+    target: z.string().min(1).max(120).describe("visible text or a short description of it"),
+    button: z.enum(MOUSE_BUTTONS).optional(),
+    double: z.boolean().optional(),
+  })
+  .describe("Click something visible on screen, found by looking at a screenshot.");
+
+export const Wait = z
+  .object({ action: z.literal("wait"), ms: z.number().int().min(50).max(5000) })
+  .describe("Wait, e.g. for an app to open before typing into it.");
+
+export const StepSchema = z.discriminatedUnion("action", [
+  FocusWorkspace,
+  MoveToWorkspace,
+  FocusDirection,
+  FocusWindow,
+  MoveWindow,
+  WindowCommand,
+  Resize,
+  Launch,
+  Key,
+  TypeText,
+  Scroll,
+  Click,
+  Wait,
+]);
+
+export type Step = z.infer<typeof StepSchema>;
+export type ActionName = Step["action"];
+export type StepOf<A extends ActionName> = Extract<Step, { action: A }>;
+
+export const MAX_STEPS = 12;
+export const StepListSchema = z.array(StepSchema).max(MAX_STEPS);
+
+/** Where a plan came from. Plans the user did not spell out get more confirmations. */
+export type PlanOrigin = "rule" | "macro" | "planner";
+
+export interface Plan {
+  readonly steps: readonly Step[];
+  readonly origin: PlanOrigin;
+  /** What the user said, for the bar and the logs. */
+  readonly request: string;
+}

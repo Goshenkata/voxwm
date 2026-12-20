@@ -1,0 +1,37 @@
+import type { Plan } from "../actions/schema.ts";
+import type { AppCatalog } from "../apps/catalog.ts";
+import type { WindowInfo, WorkspaceInfo } from "../desktop/types.ts";
+
+/** Commands about voxwm itself rather than the desktop. */
+export type ControlCommand = "stop" | "sleep" | "yes" | "no";
+
+export type Intent =
+  | { readonly kind: "plan"; readonly plan: Plan }
+  | { readonly kind: "control"; readonly command: ControlCommand }
+  | { readonly kind: "ignore"; readonly reason: string };
+
+export interface Utterance {
+  /** As transcribed, with case and punctuation, for typing text verbatim. */
+  readonly raw: string;
+  /** Lowercase, without punctuation, fillers or politeness. */
+  readonly text: string;
+}
+
+export interface DesktopSnapshot {
+  readonly focused: WindowInfo | undefined;
+  readonly windows: readonly WindowInfo[];
+  readonly workspaces: readonly WorkspaceInfo[];
+}
+
+export interface ResolveContext {
+  /** Fetched on first use and then reused for this utterance. */
+  snapshot(): Promise<DesktopSnapshot>;
+  readonly apps: AppCatalog;
+  readonly signal: AbortSignal;
+}
+
+/** Turns an utterance into an intent, or returns undefined to let the next resolver try. */
+export interface Resolver {
+  readonly name: string;
+  resolve(utterance: Utterance, context: ResolveContext): Promise<Intent | undefined>;
+}

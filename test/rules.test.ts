@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import type { Step } from "../src/actions/schema.ts";
+import { isNoise, normalizeText, toUtterance } from "../src/intent/normalize.ts";
+import { BUILTIN_RULES, macroRules, matchControl, RuleResolver } from "../src/intent/rules.ts";
+import { resolveContext, windowInfo } from "./helpers.ts";
+
+const windows = [
+  windowInfo({ id: 7, app: "firefox", title: "GitHub — Mozilla Firefox", focused: true }),
+  windowInfo({ id: 8, app: "kitty", title: "btop", workspace: "2" }),
+];
+
+const resolver = new RuleResolver([
+  ...macroRules([{ phrase: "New tab", steps: [{ action: "key", combos: ["ctrl+t"] }] }]),
+  ...BUILTIN_RULES,
+]);
+
+async function steps(raw: string): Promise<readonly Step[] | undefined> {
+  const intent = await resolver.resolve(toUtterance(raw), resolveContext(windows));
+  return intent?.kind === "plan" ? intent.plan.steps : undefined;
+}
+
+describe("normalizeText", () => {
+  it.each([
+    ["Um, could you go to Workspace 3, please?", "go to workspace 3"],
+    ["Okay so, uh, focus left.", "focus left"],
+    ["Okay.", "okay"],
+    ["control-shift-T", "control shift t"],
+  ])("%j → %j", (raw, expected) => expect(normalizeText(raw)).toBe(expected));
+});
+
+describe("isNoise", () => {
+  it.each(["[BLANK_AUDIO]", "(music)", "Thank you.", "you", ""])("%j is noise", (raw) =>
+    expect(isNoise(toUtterance(raw))).toBe(true),
+  );
+  it("keeps real commands", () =>
+    expect(isNoise(toUtterance("Thank you, close this window"))).toBe(false));
+});
+
+describe("built-in rules", () => {
+  it.each<[string, Step[]]>([
+    ["Go to workspace three.", [{ action: "focus_workspace", workspace: 3 }]],
+    ["workspace number 2", [{ action: "focus_workspace", workspace: 2 }]],
+    ["Switch to workspace too", [{ action: "focus_workspace", workspace: 2 }]],
+    ["workspace music", [{ action: "focus_workspace", workspace: "music" }]],
+    [
+      "Move this window to workspace 4 and follow",
+      [{ action: "move_to_workspace", workspace: 4, follow: true }],
+    ],
+    ["focus left", [{ action: "focus_direction", direction: "left" }]],
+    ["move window up", [{ action: "move_window", direction: "up" }]],
+    ["fullscreen", [{ action: "window", op: "fullscreen" }]],
+    ["Close this window.", [{ action: "window", op: "close" }]],
+    ["make it narrower", [{ action: "resize", change: "shrink", dimension: "width" }]],
+    ["scroll down 3", [{ action: "scroll", direction: "down", amount: 3 }]],
+    ["page down", [{ action: "key", combos: ["Page_Down"] }]],
+    ["Press control shift T.", [{ action: "key", combos: ["ctrl+shift+t"] }]],
+    ["press ctrl l then ctrl c", [{ action: "key", combos: ["ctrl+l", "ctrl+c"] }]],
+    ["Type Hello, World!", [{ action: "type", text: "Hello, World!" }]],
+    ["Type ls -la and press enter.", [{ action: "type", text: "ls -la", submit: true }]],
+    ["open firefox", [{ action: "launch", app: "Firefox" }]],
+    ["switch to kitty", [{ action: "focus_window", query: "kitty" }]],
+    ["new tab", [{ action: "key", combos: ["ctrl+t"] }]],
+  ])("%j", async (raw, expected) => {
+    expect(await steps(raw)).toEqual(expected);
+  });
+
+  it("passes unknown apps and windows on to the planner", async () => {
+    expect(await steps("open spotify")).toBeUndefined();
+    expect(await steps("focus the calculator")).toBeUndefined();
+    expect(await steps("press banana")).toBeUndefined();
+    expect(await steps("what is the weather")).toBeUndefined();
+    expect(await steps("go to workspace banana")).toBeUndefined(); // no such workspace
+  });
+
+  it("hears common mishearings of numbers", async () => {
+    expect(await steps("go to workspace free")).toEqual([
+      { action: "focus_workspace", workspace: 3 },
+    ]);
+  });
+
+  it("marks macros and rules with their origin", async () => {
+    const macro = await resolver.resolve(toUtterance("new tab"), resolveContext());
+    const rule = await resolver.resolve(toUtterance("focus left"), resolveContext());
+    expect(macro?.kind === "plan" && macro.plan.origin).toBe("macro");
+    expect(rule?.kind === "plan" && rule.plan.origin).toBe("rule");
+  });
+});
+
+describe("matchControl", () => {
+  it.each([
+    ["Stop.", "stop"],
+    ["never mind", "stop"],
+    ["Yes.", "yes"],
+    ["Okay.", "yes"],
+    ["No!", "no"],
+    ["stop listening", "sleep"],
+    ["go to workspace 3", undefined],
+  ])("%j → %s", (raw, expected) => expect(matchControl(toUtterance(raw))).toBe(expected));
+});

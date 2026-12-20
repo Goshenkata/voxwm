@@ -1,0 +1,113 @@
+/**
+ * The composition root: builds every part from the settings. The only file that picks concrete
+ * classes; everything else depends on interfaces.
+ */
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import pino, { type Logger } from "pino";
+import { Executor } from "../actions/executor.ts";
+import { actionHandlers } from "../actions/handlers.ts";
+import { type AppCatalog, DesktopAppCatalog } from "../apps/catalog.ts";
+import { PipeWireSource } from "../audio/pipewire.ts";
+import { SileroVad } from "../audio/silero.ts";
+import { modelUrl } from "../config/load.ts";
+import { paths } from "../config/paths.ts";
+import type { Config } from "../config/schema.ts";
+import { createDesktop } from "../desktop/backends.ts";
+import { dryRunDesktop } from "../desktop/dry-run.ts";
+import type { Desktop } from "../desktop/types.ts";
+import { OllamaPlanner } from "../intent/planner.ts";
+import { IntentRouter } from "../intent/router.ts";
+import { BUILTIN_RULES, macroRules, RuleResolver } from "../intent/rules.ts";
+import type { Resolver } from "../intent/types.ts";
+import { OllamaClient } from "../llm/ollama.ts";
+import { WhisperServerTranscriber } from "../stt/whisper-server.ts";
+import { NotifySendNotifier, SilentNotifier } from "../ui/notifier.ts";
+import { DisabledLocator, type ElementLocator, OllamaVisionLocator } from "../vision/locator.ts";
+import { VoxDaemon } from "./daemon.ts";
+
+export interface ComposeOptions {
+  readonly dryRun?: boolean;
+  /** Log to stderr instead of the log file. */
+  readonly foreground?: boolean;
+}
+
+export async function createLogger(config: Config, foreground: boolean): Promise<Logger> {
+  if (foreground) return pino({ level: config.log.level }, pino.destination(2));
+  const file = config.log.file ?? join(paths.stateDir(), "daemon.log");
+  await mkdir(join(file, ".."), { recursive: true });
+  return pino(
+    { level: config.log.level },
+    pino.destination({ dest: file, mkdir: true, sync: false }),
+  );
+}
+
+/** The parts that turn text into actions, shared by the daemon and `voxwm plan`. */
+export async function createCommandParts(config: Config, desktop: Desktop) {
+  const apps: AppCatalog = await DesktopAppCatalog.load(config.apps);
+  const plannerOllama = new OllamaClient(
+    modelUrl(config.planner, config),
+    config.ollama.keep_alive,
+  );
+  const resolvers: Resolver[] = [
+    new RuleResolver([...macroRules(config.macros), ...BUILTIN_RULES]),
+  ];
+  if (config.planner.enabled) {
+    resolvers.push(
+      new OllamaPlanner(plannerOllama, {
+        model: config.planner.model,
+        think: config.planner.think,
+        contextLength: config.planner.num_ctx,
+        timeoutMs: config.planner.timeout_ms,
+        windowManager: desktop.wm.name,
+      }),
+    );
+  }
+  const locator: ElementLocator = config.vision.enabled
+    ? new OllamaVisionLocator(
+        desktop,
+        new OllamaClient(modelUrl(config.vision, config), config.ollama.keep_alive),
+        {
+          model: config.vision.model,
+          contextLength: config.vision.num_ctx,
+          timeoutMs: config.vision.timeout_ms,
+        },
+      )
+    : new DisabledLocator();
+  return { apps, router: new IntentRouter(resolvers), locator };
+}
+
+export async function createDaemon(config: Config, options: ComposeOptions = {}) {
+  const log = await createLogger(config, options.foreground ?? false);
+  const realDesktop = createDesktop();
+  const desktop = options.dryRun
+    ? dryRunDesktop(realDesktop, (line) => log.info(`[dry run] ${line}`))
+    : realDesktop;
+  const { apps, router, locator } = await createCommandParts(config, desktop);
+  const daemon = new VoxDaemon({
+    config,
+    desktop,
+    apps,
+    router,
+    log,
+    audio: new PipeWireSource(config.audio.target),
+    vad: await SileroVad.load(config.vad.model),
+    transcriber: new WhisperServerTranscriber({
+      url: config.whisper.url,
+      language: config.whisper.language,
+      prompt: config.whisper.prompt,
+      timeoutMs: config.whisper.timeout_ms,
+    }),
+    notifier: config.ui.notify ? new NotifySendNotifier() : new SilentNotifier(),
+    createExecutor: (confirm) =>
+      new Executor({
+        desktop,
+        apps,
+        locator,
+        handlers: actionHandlers,
+        policy: config.safety,
+        confirm,
+      }),
+  });
+  return { daemon, log, desktop };
+}

@@ -1,0 +1,260 @@
+/**
+ * The fast path: fixed phrases that map straight to steps, with no model involved. Each rule is a
+ * pattern and a builder; a builder may return undefined to pass the utterance on (e.g. "open foo"
+ * when no app is called foo), so the planner gets a chance.
+ */
+import { formatCombo, parseComboSequence } from "../actions/keys.ts";
+import type { Plan, Step, WindowOp } from "../actions/schema.ts";
+import type { Direction } from "../core/types.ts";
+import { normalizeText, parseNumber } from "./normalize.ts";
+import type { ControlCommand, Intent, ResolveContext, Resolver, Utterance } from "./types.ts";
+import { findWindow } from "./windows.ts";
+
+type Build = (
+  match: RegExpExecArray,
+  utterance: Utterance,
+  context: ResolveContext,
+) => Intent | undefined | Promise<Intent | undefined>;
+
+export interface Rule {
+  readonly id: string;
+  readonly pattern: RegExp;
+  readonly build: Build;
+}
+
+const plan = (utterance: Utterance, ...steps: Step[]): Intent => ({
+  kind: "plan",
+  plan: { steps, origin: "rule", request: utterance.raw },
+});
+
+const control = (command: ControlCommand): Intent => ({ kind: "control", command });
+
+/**
+ * A spoken workspace: a number, or the name of a workspace that exists. An unknown name is more
+ * likely a mishearing than a request to create a workspace, so it goes to the planner instead.
+ */
+async function existingWorkspace(
+  word: string,
+  ctx: ResolveContext,
+): Promise<number | string | undefined> {
+  const number = parseNumber(word);
+  if (number !== undefined) return number;
+  const { workspaces } = await ctx.snapshot();
+  return workspaces.find((w) => w.name.toLowerCase() === word.toLowerCase())?.name;
+}
+
+const WINDOW_PHRASES: readonly [RegExp, WindowOp][] = [
+  [/^(?:toggle )?(?:full ?screen|maximi[sz]e)(?: (?:this|the window|it))?$/, "fullscreen"],
+  [/^(?:(?:toggle )?(?:float|floating)|make (?:it|this) float(?:ing)?)$/, "floating"],
+  [/^(?:toggle )?sticky$/, "sticky"],
+  [/^(?:close|kill|quit) (?:this|the|that)?\s*(?:window|app|application)$/, "close"],
+  [/^split (?:horizontal|horizontally|side by side)$/, "split_horizontal"],
+  [/^split (?:vertical|vertically|top and bottom)$/, "split_vertical"],
+  [/^(?:layout )?(?:tabbed|tabs)(?: layout)?$/, "layout_tabbed"],
+  [/^(?:layout )?(?:stacking|stacked)(?: layout)?$/, "layout_stacking"],
+  [/^(?:layout )?(?:tiling|split|default)(?: layout)?$/, "layout_split"],
+  [
+    /^(?:hide (?:this|it|the window)|(?:move (?:it |this )?)?to (?:the )?scratchpad)$/,
+    "scratchpad_hide",
+  ],
+  [/^(?:show (?:the )?)?scratchpad$/, "scratchpad_show"],
+];
+
+const RESIZE: Readonly<
+  Record<string, { change: "grow" | "shrink"; dimension: "width" | "height" }>
+> = {
+  wider: { change: "grow", dimension: "width" },
+  narrower: { change: "shrink", dimension: "width" },
+  taller: { change: "grow", dimension: "height" },
+  shorter: { change: "shrink", dimension: "height" },
+};
+
+/** The rest of the raw transcript after a command word, keeping case: "Type Hello, World." */
+function rawAfter(raw: string, words: RegExp): string {
+  const m = words.exec(raw);
+  return m
+    ? raw
+        .slice(m.index + m[0].length)
+        .trim()
+        .replace(/\.$/, "") // Whisper ends sentences with a period
+    : "";
+}
+
+export const BUILTIN_RULES: readonly Rule[] = [
+  {
+    id: "stop",
+    pattern: /^(?:stop|cancel|abort|never ?mind|forget it)$/,
+    build: () => control("stop"),
+  },
+  {
+    id: "sleep",
+    pattern: /^(?:stop listening|go to sleep|sleep|voice off|turn (?:yourself |voice )?off)$/,
+    build: () => control("sleep"),
+  },
+  {
+    id: "yes",
+    pattern: /^(?:yes|yeah|yep|yup|sure|confirm|confirmed|do it|go ahead|ok|okay|correct)$/,
+    build: () => control("yes"),
+  },
+  {
+    id: "no",
+    pattern: /^(?:no|nope|nah|don't|do not|negative|wrong)$/,
+    build: () => control("no"),
+  },
+  {
+    id: "workspace",
+    pattern: /^(?:go to |switch to |open |show )?(?:workspace|desktop|space) (?:number )?(\w+)$/,
+    build: async (m, u, ctx) => {
+      const workspace = await existingWorkspace(m[1] ?? "", ctx);
+      return workspace === undefined
+        ? undefined
+        : plan(u, { action: "focus_workspace", workspace });
+    },
+  },
+  {
+    id: "move-to-workspace",
+    pattern:
+      /^(?:move|send|put) (?:this |the |it )?(?:window |app )?to (?:workspace|desktop|space) (?:number )?(\w+)( and (?:follow|go there|follow it))?$/,
+    build: async (m, u, ctx) => {
+      const workspace = await existingWorkspace(m[1] ?? "", ctx);
+      return workspace === undefined
+        ? undefined
+        : plan(u, { action: "move_to_workspace", workspace, follow: Boolean(m[2]) });
+    },
+  },
+  {
+    id: "focus-direction",
+    pattern: /^(?:focus|go|look|switch) (left|right|up|down)$/,
+    build: (m, u) => plan(u, { action: "focus_direction", direction: m[1] as Direction }),
+  },
+  {
+    id: "move-direction",
+    pattern: /^move (?:this |the |it )?(?:window )?(left|right|up|down)$/,
+    build: (m, u) => plan(u, { action: "move_window", direction: m[1] as Direction }),
+  },
+  ...WINDOW_PHRASES.map(
+    ([pattern, op]): Rule => ({
+      id: `window:${op}`,
+      pattern,
+      build: (_m, u) => plan(u, { action: "window", op }),
+    }),
+  ),
+  {
+    id: "resize",
+    pattern: /^make (?:it|this|the window) (wider|narrower|taller|shorter)(?: by (\w+))?$/,
+    build: (m, u) => {
+      const resize = RESIZE[m[1] ?? ""];
+      const amount = m[2] ? parseNumber(m[2]) : undefined;
+      return resize
+        ? plan(u, { action: "resize", ...resize, ...(amount ? { amount } : {}) })
+        : undefined;
+    },
+  },
+  {
+    id: "scroll",
+    pattern: /^scroll (up|down|left|right)(?: (?:by )?(\w+)(?: times)?)?$/,
+    build: (m, u) => {
+      const amount = m[2] ? parseNumber(m[2]) : undefined;
+      return plan(u, {
+        action: "scroll",
+        direction: m[1] as Direction,
+        ...(amount ? { amount } : {}),
+      });
+    },
+  },
+  {
+    id: "page",
+    pattern: /^page (up|down)$/,
+    build: (m, u) => plan(u, { action: "key", combos: [m[1] === "up" ? "Page_Up" : "Page_Down"] }),
+  },
+  {
+    id: "press",
+    pattern: /^(?:press|hit|push|key) (.+)$/,
+    build: (m, u) => {
+      const combos = parseComboSequence(m[1] ?? "");
+      return combos ? plan(u, { action: "key", combos: combos.map(formatCombo) }) : undefined;
+    },
+  },
+  {
+    id: "type",
+    pattern: /^(?:type|write|dictate) (.+)$/,
+    build: (_m, u) => {
+      let text = rawAfter(u.raw, /\b(?:type|write|dictate)\b[\s,:]*/i);
+      const submit = /[\s,]+and (?:press )?(?:enter|submit|send)$/i;
+      const withSubmit = submit.test(text);
+      text = text.replace(submit, "");
+      return text
+        ? plan(u, { action: "type", text, ...(withSubmit ? { submit: true } : {}) })
+        : undefined;
+    },
+  },
+  {
+    id: "open",
+    pattern: /^(?:open|launch|start|run) (?:the |a |a new |new )?(.+?)(?: app| window)?$/,
+    build: async (m, u, ctx) => {
+      const name = m[1] ?? "";
+      const app = ctx.apps.find(name);
+      return app ? plan(u, { action: "launch", app: app.name }) : undefined;
+    },
+  },
+  {
+    id: "focus-window",
+    pattern: /^(?:focus|switch to|go to|show|bring up) (.+)$/,
+    build: async (m, u, ctx) => {
+      const window = findWindow(m[1] ?? "", (await ctx.snapshot()).windows);
+      return window
+        ? plan(u, { action: "focus_window", query: window.app || window.title })
+        : undefined;
+    },
+  },
+];
+
+export interface Macro {
+  readonly phrase: string;
+  readonly steps: readonly Step[];
+}
+
+export function macroRules(macros: readonly Macro[]): Rule[] {
+  return macros.map((macro) => {
+    const phrase = normalizeText(macro.phrase);
+    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return {
+      id: `macro:${phrase}`,
+      pattern: new RegExp(`^${escaped}$`),
+      build: (_m, u): Intent => {
+        const p: Plan = { steps: macro.steps, origin: "macro", request: u.raw };
+        return { kind: "plan", plan: p };
+      },
+    };
+  });
+}
+
+const CONTROL_RULES = BUILTIN_RULES.filter((r) => ["stop", "sleep", "yes", "no"].includes(r.id));
+
+/**
+ * Commands about voxwm itself ("stop", "yes"), recognised without any desktop state so the daemon
+ * can act on them even while another command is still running.
+ */
+export function matchControl(utterance: Utterance): ControlCommand | undefined {
+  const rule = CONTROL_RULES.find((r) => r.pattern.test(utterance.text));
+  return rule?.id as ControlCommand | undefined;
+}
+
+export class RuleResolver implements Resolver {
+  readonly name = "rules";
+  readonly #rules: readonly Rule[];
+
+  constructor(rules: readonly Rule[]) {
+    this.#rules = rules;
+  }
+
+  async resolve(utterance: Utterance, context: ResolveContext): Promise<Intent | undefined> {
+    for (const rule of this.#rules) {
+      const match = rule.pattern.exec(utterance.text);
+      if (!match) continue;
+      const intent = await rule.build(match, utterance, context);
+      if (intent) return intent;
+    }
+    return undefined;
+  }
+}

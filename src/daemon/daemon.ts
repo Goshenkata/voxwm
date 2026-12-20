@@ -1,0 +1,307 @@
+/**
+ * The daemon: owns the microphone, turns speech into commands and runs them, and reports what it
+ * is doing. While a command runs it keeps listening, so "stop" and "yes"/"no" still get through.
+ */
+import { EventEmitter } from "node:events";
+import type { Logger } from "pino";
+import type { Executor } from "../actions/executor.ts";
+import type { Plan } from "../actions/schema.ts";
+import type { AppCatalog } from "../apps/catalog.ts";
+import { type SegmenterEvent, UtteranceSegmenter } from "../audio/segmenter.ts";
+import type { AudioSource, AudioStream, VoiceDetector } from "../audio/types.ts";
+import type { Config } from "../config/schema.ts";
+import { errorMessage, isAbortLike } from "../core/types.ts";
+import type { Desktop } from "../desktop/types.ts";
+import { isNoise, toUtterance } from "../intent/normalize.ts";
+import { type IntentRouter, lazySnapshot } from "../intent/router.ts";
+import { matchControl } from "../intent/rules.ts";
+import type { ControlCommand, Utterance } from "../intent/types.ts";
+import type { Request } from "../ipc/protocol.ts";
+import type { ControlTarget } from "../ipc/server.ts";
+import type { Phase, Status } from "../status/status.ts";
+import type { Transcriber } from "../stt/types.ts";
+import type { Notifier } from "../ui/notifier.ts";
+
+export interface DaemonDeps {
+  readonly config: Config;
+  readonly desktop: Desktop;
+  readonly audio: AudioSource;
+  readonly vad: VoiceDetector;
+  readonly transcriber: Transcriber;
+  readonly router: IntentRouter;
+  readonly apps: AppCatalog;
+  readonly notifier: Notifier;
+  readonly log: Logger;
+  /** Builds the executor; the daemon supplies how confirmations are asked. */
+  createExecutor(confirm: (question: string, signal: AbortSignal) => Promise<boolean>): Executor;
+}
+
+interface PendingConfirmation {
+  answer(yes: boolean): void;
+}
+
+export class VoxDaemon implements ControlTarget {
+  readonly #deps: DaemonDeps;
+  readonly #events = new EventEmitter();
+  readonly #segmenter: UtteranceSegmenter;
+  readonly #executor: Executor;
+  #status: Status = { phase: "off", updatedAt: Date.now() };
+  #stream: AudioStream | undefined;
+  #listening: Promise<void> | undefined;
+  #job: AbortController | undefined;
+  #confirmation: PendingConfirmation | undefined;
+  /** Transcriptions run one at a time, in the order speech ended. */
+  #transcriptions: Promise<void> = Promise.resolve();
+  #messageTimer: NodeJS.Timeout | undefined;
+  #onQuit: (() => void) | undefined;
+
+  constructor(deps: DaemonDeps) {
+    this.#deps = deps;
+    const { vad } = deps.config;
+    this.#segmenter = new UtteranceSegmenter({
+      threshold: vad.threshold,
+      minSpeechMs: vad.min_speech_ms,
+      minSilenceMs: vad.min_silence_ms,
+      preRollMs: vad.pre_roll_ms,
+      postRollMs: vad.post_roll_ms,
+      maxUtteranceMs: vad.max_utterance_ms,
+    });
+    this.#executor = deps.createExecutor((question, signal) => this.#confirm(question, signal));
+  }
+
+  get isListening(): boolean {
+    return this.#stream !== undefined;
+  }
+
+  status(): Status {
+    return this.#status;
+  }
+
+  onStatus(listener: (status: Status) => void): () => void {
+    this.#events.on("status", listener);
+    return () => this.#events.off("status", listener);
+  }
+
+  /** Called when a client asks the daemon to quit. */
+  onQuit(callback: () => void): void {
+    this.#onQuit = callback;
+  }
+
+  async handle(request: Exclude<Request, { cmd: "subscribe" }>): Promise<string | undefined> {
+    switch (request.cmd) {
+      case "toggle":
+        await (this.isListening ? this.stopListening() : this.startListening());
+        return undefined;
+      case "on":
+        await this.startListening();
+        return undefined;
+      case "off":
+        await this.stopListening();
+        return undefined;
+      case "stop":
+        this.#control("stop");
+        return undefined;
+      case "confirm":
+        this.#control(request.answer ? "yes" : "no");
+        return undefined;
+      case "run":
+        return this.#handleUtterance(toUtterance(request.text));
+      case "status":
+        return undefined;
+      case "quit":
+        setImmediate(() => this.#onQuit?.());
+        return "quitting";
+    }
+  }
+
+  async startListening(): Promise<void> {
+    if (this.#stream) return;
+    this.#deps.vad.reset();
+    this.#segmenter.reset();
+    const stream = this.#deps.audio.open();
+    this.#stream = stream;
+    this.#listening = this.#listen(stream);
+    this.#deps.log.info("listening");
+    this.#settle();
+  }
+
+  async stopListening(): Promise<void> {
+    const stream = this.#stream;
+    if (!stream) return;
+    this.#stream = undefined;
+    await stream.close();
+    await this.#listening;
+    this.#segmenter.reset();
+    this.#deps.log.info("microphone closed");
+    this.#settle();
+  }
+
+  async shutdown(): Promise<void> {
+    this.#job?.abort();
+    this.#confirmation?.answer(false);
+    await this.stopListening();
+    clearTimeout(this.#messageTimer);
+  }
+
+  async #listen(stream: AudioStream): Promise<void> {
+    try {
+      for await (const frame of stream.frames) {
+        const probability = await this.#deps.vad.probability(frame);
+        for (const event of this.#segmenter.push(frame, probability)) this.#onSegment(event);
+      }
+    } catch (error) {
+      if (this.#stream !== stream) return; // closed on purpose
+      this.#deps.log.error({ err: error }, "microphone failed");
+      this.#stream = undefined;
+      this.#fail(`microphone: ${errorMessage(error)}`);
+    }
+  }
+
+  #onSegment(event: SegmenterEvent): void {
+    const idle = !this.#job && !this.#confirmation;
+    if (event.type === "speech-start" && idle) this.#setStatus("hearing");
+    if (event.type === "discarded" && idle) this.#settle();
+    if (event.type === "utterance") {
+      this.#deps.log.debug({ ms: event.durationMs }, "utterance");
+      this.#transcriptions = this.#transcriptions
+        .then(() => this.#transcribe(event.audio))
+        .catch((error) => this.#deps.log.error({ err: error }, "utterance failed"));
+    }
+  }
+
+  async #transcribe(audio: Float32Array): Promise<void> {
+    if (!this.#job && !this.#confirmation) this.#setStatus("transcribing");
+    let raw: string;
+    try {
+      raw = await this.#deps.transcriber.transcribe(audio);
+    } catch (error) {
+      this.#fail(`speech recognition: ${errorMessage(error)}`);
+      return;
+    }
+    const utterance = toUtterance(raw);
+    this.#deps.log.info({ raw }, "heard");
+    if (isNoise(utterance)) {
+      if (!this.#job && !this.#confirmation) this.#settle();
+      return;
+    }
+    // Commands run in the background, so the next utterance ("stop") is heard meanwhile.
+    void this.#handleUtterance(utterance);
+  }
+
+  /** Acts on one utterance and resolves with a short account of what happened. */
+  async #handleUtterance(utterance: Utterance): Promise<string> {
+    const control = matchControl(utterance);
+    if (control) return this.#control(control);
+    if (this.#confirmation) return "waiting for yes or no";
+    if (this.#job) {
+      this.#flash(`busy, ignored "${utterance.text}"`);
+      return "busy";
+    }
+    return this.#runCommand(utterance);
+  }
+
+  #control(command: ControlCommand): string {
+    switch (command) {
+      case "yes":
+      case "no":
+        if (!this.#confirmation) return `nothing to answer ${command} to`;
+        this.#confirmation.answer(command === "yes");
+        return command;
+      case "stop":
+        this.#confirmation?.answer(false);
+        this.#job?.abort();
+        this.#settle("stopped");
+        return "stopped";
+      case "sleep":
+        this.#job?.abort();
+        void this.stopListening();
+        return "microphone off";
+    }
+  }
+
+  async #runCommand(utterance: Utterance): Promise<string> {
+    const job = new AbortController();
+    this.#job = job;
+    const { desktop, router, apps, log } = this.#deps;
+    try {
+      this.#setStatus("thinking", utterance.text);
+      const context = { snapshot: lazySnapshot(desktop.wm, job.signal), apps, signal: job.signal };
+      const intent = await router.resolve(utterance, context);
+      if (intent.kind === "control") return this.#control(intent.command);
+      if (intent.kind === "ignore") {
+        log.info({ text: utterance.text, reason: intent.reason }, "no command");
+        this.#settle(`? ${utterance.text}`);
+        return intent.reason;
+      }
+      const summary = this.#summarize(intent.plan);
+      log.info({ origin: intent.plan.origin, steps: intent.plan.steps }, "running");
+      this.#setStatus("acting", summary);
+      await this.#executor.execute(intent.plan, job.signal);
+      this.#settle(summary);
+      return `done: ${summary}`;
+    } catch (error) {
+      if (isAbortLike(error) || job.signal.aborted) {
+        this.#settle("cancelled");
+        return "cancelled";
+      }
+      log.warn({ err: error, text: utterance.text }, "command failed");
+      this.#fail(errorMessage(error));
+      return `failed: ${errorMessage(error)}`;
+    } finally {
+      if (this.#job === job) this.#job = undefined;
+    }
+  }
+
+  #summarize(plan: Plan): string {
+    return plan.steps.map((step) => this.#executor.describe(step)).join(", ");
+  }
+
+  #confirm(question: string, signal: AbortSignal): Promise<boolean> {
+    const { config, notifier } = this.#deps;
+    return new Promise((resolve) => {
+      const finish = (yes: boolean) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        this.#confirmation = undefined;
+        if (!signal.aborted) this.#setStatus("acting");
+        resolve(yes);
+      };
+      const onAbort = () => finish(false);
+      const timer = setTimeout(() => finish(false), config.safety.confirm_timeout_ms);
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.#confirmation = { answer: finish };
+      this.#setStatus("confirming", question);
+      if (config.ui.notify) notifier.notify("voxwm", `${question}\nSay yes or no.`, "critical");
+    });
+  }
+
+  #fail(message: string): void {
+    this.#setStatus("error", message);
+    if (this.#deps.config.ui.notify) this.#deps.notifier.notify("voxwm", message, "normal");
+    this.#scheduleSettle();
+  }
+
+  /** Shows a message briefly without changing what the daemon is doing. */
+  #flash(message: string): void {
+    this.#setStatus(this.#status.phase, message);
+  }
+
+  /** Back to listening (or off), optionally showing a message for a few seconds. */
+  #settle(message?: string): void {
+    this.#setStatus(this.isListening ? "listening" : "off", message);
+    if (message) this.#scheduleSettle();
+  }
+
+  #scheduleSettle(): void {
+    clearTimeout(this.#messageTimer);
+    this.#messageTimer = setTimeout(() => {
+      if (!this.#job && !this.#confirmation)
+        this.#setStatus(this.isListening ? "listening" : "off");
+    }, this.#deps.config.ui.message_ms);
+  }
+
+  #setStatus(phase: Phase, message?: string): void {
+    this.#status = { phase, ...(message ? { message } : {}), updatedAt: Date.now() };
+    this.#events.emit("status", this.#status);
+  }
+}

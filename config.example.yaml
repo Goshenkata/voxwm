@@ -1,0 +1,77 @@
+# voxwm settings. Copied to ~/.config/voxwm/config.yaml on first run.
+# Restart the daemon after editing: voxwm restart
+
+# Speech to text: a whisper.cpp `whisper-server`.
+whisper:
+  url: http://127.0.0.1:8178
+  language: en
+  # Words Whisper should expect. Add app names you use.
+  prompt: "i3, Sway, workspace, focus left, focus right, move up, move down, fullscreen, floating, scratchpad, Firefox, Chromium, terminal, Spotify, Ctrl, Super, Enter"
+  timeout_ms: 15000
+
+# Ollama, used by the planner and for finding things on screen.
+ollama:
+  url: http://127.0.0.1:11434
+  keep_alive: 30m      # how long Ollama keeps a model loaded after a request
+
+# Turns requests the fixed commands don't cover into steps.
+planner:
+  enabled: true
+  # Benchmark (scripts/bench-planner.ts, 18 requests, RTX 4070 8 GB):
+  #   gemma4:e4b       15/18  ~0.2 s  fits on the GPU          <- default
+  #   qwen3.6:35b-a3b  18/18  ~1.7 s  23 GB, mostly CPU
+  #   qwen4:latest     18/18  ~2.8 s  36 GB, mostly CPU
+  model: gemma4:e4b
+  think: false        # for models with a thinking mode; remove for models without one
+  num_ctx: 8192       # a small context keeps the model on the GPU
+  # url: http://127.0.0.1:11434   # optional, defaults to ollama.url
+  timeout_ms: 30000
+
+# Finds the thing to click in a screenshot. Needs a vision model.
+vision:
+  enabled: true
+  model: qwen3-vl-opensky:2b
+  timeout_ms: 20000
+
+# Voice activity detection (Silero). `voxwm fetch-models` downloads the model.
+vad:
+  model: ~/.local/share/voxwm/models/silero_vad_16k_op15.onnx
+  threshold: 0.5
+  min_speech_ms: 200
+  min_silence_ms: 700     # raise if pauses cut you off mid-sentence
+  pre_roll_ms: 300
+  post_roll_ms: 150
+  max_utterance_ms: 15000
+
+audio:
+  # PipeWire source to record from (see `wpctl status`); leave out for the default mic.
+  # "<sink>.monitor" records what a sink plays (used for testing with synthetic speech).
+  # target: alsa_input.pci-0000_00_1f.3.analog-stereo
+
+safety:
+  confirm: risky          # risky | never
+  confirm_timeout_ms: 10000
+
+# Names you say -> a desktop entry id, or a command as a list.
+# Without an entry here, "open <name>" searches installed applications.
+apps:
+  # browser: firefox.desktop
+  # terminal: [alacritty]
+
+# Exact phrases with fixed steps, checked before the built-in commands.
+macros:
+  - phrase: new tab
+    steps:
+      - { action: key, combos: [ctrl+t] }
+  - phrase: close tab
+    steps:
+      - { action: key, combos: [ctrl+w] }
+
+ui:
+  notify: true
+  message_ms: 4000
+  listen_on_start: false
+
+log:
+  level: info
+  # file: ~/.local/state/voxwm/daemon.log

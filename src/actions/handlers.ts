@@ -1,0 +1,204 @@
+/**
+ * What each action does, how it reads on the bar, and when it needs a confirmation. The mapped
+ * type makes the compiler reject a StepSchema action without a handler here.
+ */
+import type { AppCatalog } from "../apps/catalog.ts";
+import { CancelledError } from "../core/types.ts";
+import type { Desktop, WindowInfo } from "../desktop/types.ts";
+import { wmCommands } from "../desktop/wm-commands.ts";
+import type { DesktopSnapshot } from "../intent/types.ts";
+import { findWindow } from "../intent/windows.ts";
+import type { ElementLocator } from "../vision/locator.ts";
+import { formatCombo, type KeyCombo, parseCombo } from "./keys.ts";
+import type { ActionName, PlanOrigin, Step, StepOf } from "./schema.ts";
+
+export type Risk = "safe" | "confirm";
+
+export interface RiskContext {
+  readonly origin: PlanOrigin;
+  readonly focused: WindowInfo | undefined;
+  isTerminal(app: string): boolean;
+}
+
+export interface ActionContext {
+  readonly desktop: Desktop;
+  readonly apps: AppCatalog;
+  readonly locator: ElementLocator;
+  readonly signal: AbortSignal;
+  snapshot(): Promise<DesktopSnapshot>;
+  /** Asks the user if this step needs confirmation; throws CancelledError when declined. */
+  gate(question?: string): Promise<void>;
+}
+
+export interface ActionHandler<S extends Step> {
+  describe(step: S): string;
+  risk(step: S, context: RiskContext): Risk;
+  run(step: S, context: ActionContext): Promise<void>;
+  /** The handler calls `gate` itself, at the moment the user can judge the step. */
+  readonly gatesItself?: boolean;
+}
+
+export type ActionHandlers = { readonly [A in ActionName]: ActionHandler<StepOf<A>> };
+
+const safe = (): Risk => "safe";
+
+/** Shortcuts that close, quit or delete things, normalised so modifier order never matters. */
+const DESTRUCTIVE_COMBOS = new Set(
+  [
+    "Delete",
+    "shift+Delete",
+    "ctrl+w",
+    "ctrl+q",
+    "ctrl+shift+w",
+    "ctrl+shift+q",
+    "alt+F4",
+    "super+shift+q",
+    "super+shift+e",
+    "ctrl+alt+Delete",
+    "ctrl+alt+BackSpace",
+  ].flatMap((text) => {
+    const combo = parseCombo(text);
+    return combo ? [formatCombo(combo)] : [];
+  }),
+);
+
+const isEnter = (combo: KeyCombo) => combo.modifiers.length === 0 && combo.key === "Return";
+const inTerminal = (context: RiskContext) =>
+  context.focused !== undefined && context.isTerminal(context.focused.app);
+
+function parsed(combos: readonly string[]): KeyCombo[] {
+  return combos.map((text) => {
+    const combo = parseCombo(text);
+    if (!combo) throw new Error(`not a key combo: ${text}`);
+    return combo;
+  });
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(new CancelledError());
+      },
+      { once: true },
+    );
+  });
+}
+
+export const actionHandlers: ActionHandlers = {
+  focus_workspace: {
+    describe: (s) => `workspace ${s.workspace}`,
+    risk: safe,
+    run: (s, c) => c.desktop.wm.command(wmCommands.focusWorkspace(s.workspace), c.signal),
+  },
+
+  move_to_workspace: {
+    describe: (s) => `move window to workspace ${s.workspace}`,
+    risk: safe,
+    run: async (s, c) => {
+      await c.desktop.wm.command(wmCommands.moveToWorkspace(s.workspace), c.signal);
+      if (s.follow) await c.desktop.wm.command(wmCommands.focusWorkspace(s.workspace), c.signal);
+    },
+  },
+
+  focus_direction: {
+    describe: (s) => `focus ${s.direction}`,
+    risk: safe,
+    run: (s, c) => c.desktop.wm.command(wmCommands.focusDirection(s.direction), c.signal),
+  },
+
+  focus_window: {
+    describe: (s) => `focus ${s.query}`,
+    risk: safe,
+    run: async (s, c) => {
+      const window = findWindow(s.query, (await c.snapshot()).windows);
+      if (!window) throw new Error(`no open window matches "${s.query}"`);
+      await c.desktop.wm.command(wmCommands.focusWindow(window.id), c.signal);
+    },
+  },
+
+  move_window: {
+    describe: (s) => `move window ${s.direction}`,
+    risk: safe,
+    run: (s, c) => c.desktop.wm.command(wmCommands.moveDirection(s.direction), c.signal),
+  },
+
+  window: {
+    describe: (s) => (s.op === "close" ? "close the window" : s.op.replace(/_/g, " ")),
+    risk: (s) => (s.op === "close" ? "confirm" : "safe"),
+    run: (s, c) => c.desktop.wm.command(wmCommands.window(s.op), c.signal),
+  },
+
+  resize: {
+    describe: (s) => `${s.change} ${s.dimension}`,
+    risk: safe,
+    run: (s, c) =>
+      c.desktop.wm.command(wmCommands.resize(s.change, s.dimension, s.amount ?? 10), c.signal),
+  },
+
+  launch: {
+    describe: (s) => `open ${s.app}`,
+    risk: safe,
+    run: async (s, c) => {
+      const app = c.apps.find(s.app);
+      if (!app) throw new Error(`no installed app called "${s.app}"`);
+      c.apps.launch(app);
+    },
+  },
+
+  key: {
+    describe: (s) => `press ${s.combos.join(" ")}`,
+    risk: (s, context) => {
+      const combos = parsed(s.combos);
+      if (
+        context.origin === "planner" &&
+        combos.some((k) => DESTRUCTIVE_COMBOS.has(formatCombo(k)) || isEnter(k))
+      )
+        return "confirm";
+      if (context.origin !== "macro" && inTerminal(context) && combos.some(isEnter))
+        return "confirm";
+      return "safe";
+    },
+    run: (s, c) => c.desktop.keyboard.press(parsed(s.combos), c.signal),
+  },
+
+  type: {
+    describe: (s) =>
+      `type "${s.text.length > 40 ? `${s.text.slice(0, 40)}…` : s.text}"${s.submit ? " + Enter" : ""}`,
+    risk: (s, context) =>
+      s.submit && (context.origin === "planner" || inTerminal(context)) ? "confirm" : "safe",
+    run: async (s, c) => {
+      await c.desktop.keyboard.type(s.text, c.signal);
+      if (s.submit) await c.desktop.keyboard.press([{ modifiers: [], key: "Return" }], c.signal);
+    },
+  },
+
+  scroll: {
+    describe: (s) => `scroll ${s.direction}`,
+    risk: safe,
+    run: (s, c) => c.desktop.pointer.scroll(s.direction, s.amount ?? 5, c.signal),
+  },
+
+  click: {
+    describe: (s) => `${s.double ? "double-click" : "click"} ${s.target}`,
+    risk: (_s, context) => (context.origin === "planner" ? "confirm" : "safe"),
+    gatesItself: true,
+    run: async (s, c) => {
+      const point = await c.locator.locate(s.target, c.signal);
+      if (!point) throw new Error(`couldn't find "${s.target}" on screen`);
+      // Move first, so the user sees where the click would land before confirming it.
+      await c.desktop.pointer.moveTo(point, c.signal);
+      await c.gate(`click ${s.target} here?`);
+      await c.desktop.pointer.click(s.button ?? "left", s.double ? 2 : 1, c.signal);
+    },
+  },
+
+  wait: {
+    describe: (s) => `wait ${s.ms} ms`,
+    risk: safe,
+    run: (s, c) => sleep(s.ms, c.signal),
+  },
+};

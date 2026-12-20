@@ -1,0 +1,133 @@
+/**
+ * The settings file, ~/.config/voxwm/config.yaml. Servers and models have no defaults in code: they
+ * come from the file (first run copies config.example.yaml there). Tuning values have defaults.
+ */
+import { z } from "zod";
+import { StepListSchema } from "../actions/schema.ts";
+
+const Url = z.url({ protocol: /^https?$/ });
+const Millis = z.number().int().positive();
+
+const ModelEndpoint = z.object({
+  /** Defaults to ollama.url. */
+  url: Url.optional(),
+  model: z.string().min(1),
+  /** Context window in tokens (Ollama's num_ctx). Smaller fits more of the model on the GPU. */
+  num_ctx: z.number().int().min(1024).optional(),
+  timeout_ms: Millis.default(30_000),
+});
+
+export const ConfigSchema = z.object({
+  audio: z
+    .object({
+      /** PipeWire source to record from; empty for the default microphone. */
+      target: z.string().optional(),
+    })
+    .prefault({}),
+
+  vad: z
+    .object({
+      model: z.string().min(1),
+      threshold: z.number().min(0).max(1).default(0.5),
+      /** Speech must last this long to count, so clicks and coughs are ignored. */
+      min_speech_ms: Millis.default(200),
+      /** Silence that ends a command. Raise it if pauses cut you off mid-sentence. */
+      min_silence_ms: Millis.default(700),
+      pre_roll_ms: Millis.default(300),
+      post_roll_ms: Millis.default(150),
+      max_utterance_ms: Millis.default(15_000),
+    })
+    .strict(),
+
+  whisper: z
+    .object({
+      url: Url,
+      language: z.string().default("en"),
+      /** Words Whisper should expect; helps with names like i3 and app names. */
+      prompt: z.string().optional(),
+      timeout_ms: Millis.default(15_000),
+    })
+    .strict(),
+
+  ollama: z
+    .object({
+      url: Url,
+      keep_alive: z.string().default("30m"),
+    })
+    .strict(),
+
+  planner: ModelEndpoint.extend({
+    enabled: z.boolean().default(true),
+    /** Sent as Ollama's `think`; leave unset for models without a thinking mode. */
+    think: z.boolean().optional(),
+  }).strict(),
+
+  vision: ModelEndpoint.extend({
+    enabled: z.boolean().default(true),
+  }).strict(),
+
+  safety: z
+    .object({
+      /** "risky": ask before closing windows, pressing Enter, or clicking for a planned step. */
+      confirm: z.enum(["risky", "never"]).default("risky"),
+      confirm_timeout_ms: Millis.default(10_000),
+      /** Window classes treated as terminals, where Enter runs a command. */
+      terminals: z
+        .array(z.string())
+        .default([
+          "alacritty",
+          "kitty",
+          "foot",
+          "xterm",
+          "urxvt",
+          "st",
+          "wezterm",
+          "ghostty",
+          "konsole",
+          "gnome-terminal",
+          "terminator",
+          "xfce4-terminal",
+        ]),
+    })
+    .strict()
+    .prefault({}),
+
+  /** Names you say → a desktop entry id ("firefox.desktop") or a command (["alacritty"]). */
+  apps: z.record(z.string(), z.union([z.string(), z.array(z.string()).min(1)])).default({}),
+
+  /** Exact phrases with fixed steps; checked before the built-in commands. */
+  macros: z
+    .array(z.object({ phrase: z.string().min(1), steps: StepListSchema.min(1) }).strict())
+    .default([]),
+
+  ui: z
+    .object({
+      notify: z.boolean().default(true),
+      /** How long the bar shows what was heard or done. */
+      message_ms: Millis.default(4_000),
+      /** Start listening as soon as the daemon starts. */
+      listen_on_start: z.boolean().default(false),
+      colors: z
+        .object({
+          off: z.string().default("#7c6f64"),
+          listening: z.string().default("#b8bb26"),
+          busy: z.string().default("#fabd2f"),
+          acting: z.string().default("#fe8019"),
+          attention: z.string().default("#fb4934"),
+        })
+        .prefault({}),
+    })
+    .strict()
+    .prefault({}),
+
+  log: z
+    .object({
+      level: z.enum(["trace", "debug", "info", "warn", "error"]).default("info"),
+      /** Defaults to $XDG_STATE_HOME/voxwm/daemon.log. */
+      file: z.string().optional(),
+    })
+    .prefault({}),
+});
+
+export type Config = z.infer<typeof ConfigSchema>;
+export type ModelSettings = z.infer<typeof ModelEndpoint> & { url: string };

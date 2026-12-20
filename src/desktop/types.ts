@@ -1,0 +1,72 @@
+/**
+ * What voxwm needs from a desktop session. Each backend (i3 on X11, Sway on Wayland) assembles a
+ * Desktop from parts; nothing outside src/desktop knows which session it is running in.
+ */
+import type { KeyCombo } from "../actions/keys.ts";
+import type { Direction, MouseButton, Point, Rect } from "../core/types.ts";
+
+export interface WindowInfo {
+  readonly id: number;
+  /** X11 class or Wayland app_id, e.g. "firefox", "Alacritty". */
+  readonly app: string;
+  readonly title: string;
+  readonly workspace: string;
+  readonly focused: boolean;
+  readonly rect: Rect;
+}
+
+export interface WorkspaceInfo {
+  readonly num: number;
+  readonly name: string;
+  readonly focused: boolean;
+  readonly visible: boolean;
+  readonly output: string;
+}
+
+export interface OutputInfo {
+  readonly name: string;
+  readonly rect: Rect;
+}
+
+export interface WindowManager {
+  readonly name: string;
+  /** Runs one window-manager command, e.g. `workspace number 3`. */
+  command(command: string, signal?: AbortSignal): Promise<void>;
+  windows(signal?: AbortSignal): Promise<WindowInfo[]>;
+  workspaces(signal?: AbortSignal): Promise<WorkspaceInfo[]>;
+  /** The output (monitor) showing the focused workspace. */
+  focusedOutput(signal?: AbortSignal): Promise<OutputInfo>;
+}
+
+export interface Keyboard {
+  press(combos: readonly KeyCombo[], signal?: AbortSignal): Promise<void>;
+  type(text: string, signal?: AbortSignal): Promise<void>;
+}
+
+export interface Pointer {
+  /** Moves to a point in the window manager's layout coordinates. */
+  moveTo(point: Point, signal?: AbortSignal): Promise<void>;
+  click(button: MouseButton, count: number, signal?: AbortSignal): Promise<void>;
+  scroll(direction: Direction, amount: number, signal?: AbortSignal): Promise<void>;
+}
+
+export interface ScreenCapture {
+  /** A PNG of one rectangle of the screen, in layout coordinates. */
+  capture(rect: Rect, signal?: AbortSignal): Promise<Buffer>;
+}
+
+export interface Desktop {
+  readonly id: string;
+  readonly wm: WindowManager;
+  readonly keyboard: Keyboard;
+  readonly pointer: Pointer;
+  readonly screen: ScreenCapture;
+}
+
+export interface DesktopBackend {
+  readonly id: string;
+  /** External programs this backend runs, for `voxwm doctor`. */
+  readonly tools: readonly string[];
+  matches(env: NodeJS.ProcessEnv): boolean;
+  create(env: NodeJS.ProcessEnv): Desktop;
+}
