@@ -5,7 +5,7 @@ Description=whisper.cpp speech-to-text server for voxwm
 After=default.target
 
 [Service]
-ExecStart=/usr/bin/whisper-server --host 127.0.0.1 --port 8178 --model %h/.local/share/whisper/ggml-small.bin
+ExecStart=/usr/bin/whisper-server --host 127.0.0.1 --port 8178 --model %h/.local/share/whisper/ggml-large-v3-turbo-q5_0.bin
 Restart=on-failure
 RestartSec=5
 

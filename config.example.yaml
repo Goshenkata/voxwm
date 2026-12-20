@@ -5,8 +5,9 @@
 whisper:
   url: http://127.0.0.1:8178
   language: en
-  # Words Whisper should expect. Add app names you use.
-  prompt: "i3, Sway, workspace, focus left, focus right, move up, move down, fullscreen, floating, scratchpad, Firefox, Chromium, terminal, Spotify, Ctrl, Super, Enter"
+  # Words you say, spelled the way Whisper should write them (a word list, not instructions).
+  # Add the apps and tools you use; it is limited to about 200 tokens.
+  prompt: "Arch Linux, Sway, i3, Waybar, kitty, Alacritty, Firefox, Chromium, Neovim, nvim, VS Code, JetBrains, Spotify, terminal, workspace, scratchpad, floating, fullscreen, pacman, yay, sudo, systemctl, modprobe, uinput, ydotool, wtype, PipeWire, Ollama, Gemma, Whisper, GitHub, git commit, npm, Node, TypeScript, Python, Docker, grep, ssh, localhost, nvidia-smi, YouTube, Ctrl, Super, Shift, Enter."
   timeout_ms: 15000
 
 # Ollama, used by the planner and for finding things on screen.

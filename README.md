@@ -166,6 +166,24 @@ cover against a fixed desktop. On an RTX 4070 laptop GPU (8 GB) with 38 GB RAM:
 | qwen3.6:35b-a3b (think off) | 18/18 | 1.7 s | 33 s | 20% |
 | qwen4:latest, Qwen4 35B-A3B MoE (think off) | 18/18 | 2.8 s | 21 s | 24% |
 
+## Speech models
+
+`node scripts/bench-stt.ts <label>=<url> ...` sends 30 commands full of technical words, spoken by
+espeak-ng and RHVoice, to each whisper-server with three prompts: none, the settings' prompt, and a
+word list of apps and tools. A term counts when it comes back spelled right. Same machine:
+
+| model | prompt | terms right | terms not in the list | phrases perfect | median | GPU memory |
+|---|---|---|---|---|---|---|
+| ggml-small | none | 60/90 | 7/14 | 33/60 | 54 ms | 0.9 GB |
+| ggml-small | word list | 72/90 | 7/14 | 43/60 | 60 ms | 0.9 GB |
+| ggml-large-v3-turbo-q5_0 | none | 68/90 | 10/14 | 39/60 | 108 ms | 0.9 GB |
+| **ggml-large-v3-turbo-q5_0** | **word list** | **75/90** | **10/14** | **45/60** | **114 ms** | **0.9 GB** |
+
+The word list helps both; turbo also gets more of the words the list doesn't name, and small with a
+long prompt sometimes runs words together ("TypeAlarmableGemma4"). Several remaining misses are the
+synthesized voices mispronouncing words (RHVoice says "jithub"), so real speech may score
+differently.
+
 ## Code layout
 
 | | |
