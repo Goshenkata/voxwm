@@ -320,7 +320,13 @@ interface AntigravityMeta {
 export class AntigravityDesktopProvider implements SessionProvider {
   readonly id = "antigravity-desktop";
   readonly kind = "antigravity conversation";
-  readonly aliases = ["antigravity", "antigravity desktop", "antigravity app"] as const;
+  readonly aliases = [
+    "antigravity",
+    "antigravity desktop",
+    "antigravity app",
+    "anti gravity",
+    "anti gravity desktop",
+  ] as const;
   readonly #source: AntigravityConversationSource;
   readonly #apps: readonly string[];
   readonly #limit: number;

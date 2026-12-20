@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseCombo } from "../src/actions/keys.ts";
 import { CancelledError } from "../src/core/types.ts";
+import { findWindow } from "../src/intent/windows.ts";
 import {
   type AntigravityConversation,
   type AntigravityConversationSource,
@@ -766,9 +767,28 @@ describe("SessionRegistry and SessionsIntegration with AntigravityDesktopProvide
     );
     expect(found?.session.id).toBe(UUID_2);
 
+    const hyphenFound = await registry.find(
+      { query: "release notes", app: "anti-gravity" },
+      { windows, signal: signal() },
+    );
+    expect(hyphenFound?.session.id).toBe(UUID_2);
+
     const { context, calls } = focusContext(windows);
     const switched = await registry.switchTo({ query: "release notes antigravity" }, context);
     expect(switched.id).toBe(UUID_2);
     expect(calls).toEqual(["key: ctrl+k", "type: Plan release notes", "key: Return"]);
+  });
+
+  it("matches Whisper hyphenated anti-gravity to antigravity-app regardless of window title", () => {
+    const win = windowInfo({
+      id: 49,
+      app: "antigravity-app",
+      title: "Lab 06 IP and B Tensor De...",
+      workspace: "2",
+    });
+    expect(findWindow("anti-gravity", [win])?.id).toBe(49);
+    expect(findWindow("anti gravity", [win])?.id).toBe(49);
+    expect(findWindow("antigravity", [win])?.id).toBe(49);
+    expect(findWindow("this is a whole sentence about anti gravity", [win])).toBeUndefined();
   });
 });

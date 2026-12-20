@@ -223,7 +223,7 @@ describe("dictation settings", () => {
         apps: ["antigravity-app", "antigravity"],
         toggle: "ctrl+m",
         after: ["Return"],
-        cancel: ["Escape"],
+        cancel: ["ctrl+m"],
       },
     ]);
   });

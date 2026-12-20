@@ -250,12 +250,13 @@ export const ConfigSchema = z.object({
           cancel: ["Escape"],
         },
         // Antigravity Desktop: Ctrl+M toggles streaming dictation; Return awaits finalization and sends.
+        // Escape only blurs the composer without stopping recording, so Ctrl+M cancels.
         {
           name: "Antigravity",
           apps: ["antigravity-app", "antigravity"],
           toggle: "ctrl+m",
           after: ["Return"],
-          cancel: ["Escape"],
+          cancel: ["ctrl+m"],
         },
       ]),
     })

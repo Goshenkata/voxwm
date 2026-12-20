@@ -250,7 +250,13 @@ interface AgyCliMeta {
 export class AgyCliProvider implements SessionProvider {
   readonly id = "agy";
   readonly kind = "agy session";
-  readonly aliases = ["antigravity", "antigravity cli", "agy cli"] as const;
+  readonly aliases = [
+    "antigravity",
+    "antigravity cli",
+    "agy cli",
+    "anti gravity",
+    "anti gravity cli",
+  ] as const;
   readonly #kitty: KittyTerminalHelper | undefined;
   readonly #presence: AgyPresenceInspector;
   readonly #summaries: AgySummarySource;

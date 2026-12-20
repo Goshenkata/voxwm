@@ -141,8 +141,9 @@ Workspace 9 (current):
   In Claude Desktop voxwm presses the composer's dictation shortcut, Ctrl+D (the app's
   `toggle_dictation`), when you start and stop talking, then Enter, since Desktop's dictation
   only fills in the message box. In Antigravity CLI (`agy`) voxwm toggles F5, waits briefly
-  (`after_delay_ms: 1000`) for `agy`'s "Finishing up..." flush, and presses Return; in Antigravity
-  Desktop (`antigravity-app`) it toggles Ctrl+M and presses Return (with Escape cancelling both). Other apps go in the settings'
+  (`after_delay_ms: 1000`) for `agy`'s "Finishing up..." flush, and presses Return (Escape
+  cancels); in Antigravity Desktop (`antigravity-app`) it toggles Ctrl+M and presses Return
+  (Ctrl+M stops recording on cancel). Other apps go in the settings'
   `dictation.targets`, with a key to hold, a key to press at start and stop, or neither.
 
 Limits are in the settings' `integrations` section. Terminal output goes to the local Ollama
