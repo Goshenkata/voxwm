@@ -15,6 +15,7 @@ import { toUtterance } from "../src/intent/normalize.ts";
 import { OllamaPlanner } from "../src/intent/planner.ts";
 import type { DesktopSnapshot, Intent } from "../src/intent/types.ts";
 import { OllamaClient } from "../src/llm/ollama.ts";
+import { NO_SESSIONS } from "../src/sessions/registry.ts";
 
 const rect = { x: 0, y: 0, width: 1920, height: 1200 };
 const snapshot: DesktopSnapshot = {
@@ -174,6 +175,7 @@ for (const spec of process.argv.slice(2).map(parseSpec)) {
           strictMatcher: new FuzzyTabMatcher(0.4),
           page: NO_PAGE,
         },
+        sessions: NO_SESSIONS,
         signal: AbortSignal.timeout(180_000),
       });
       return { intent, ms: performance.now() - started };

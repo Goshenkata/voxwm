@@ -86,6 +86,16 @@ async function hasTab(words: string, ctx: ResolveContext, strict = false): Promi
   return tabs.length > 0 && (await matcher.find(words, tabs, ctx.signal)) !== undefined;
 }
 
+/** Whether some open agent session matches a description (fuzzy, then embeddings). */
+async function hasSession(
+  query: string,
+  app: string | undefined,
+  ctx: ResolveContext,
+): Promise<boolean> {
+  const { windows } = await ctx.snapshot();
+  return (await ctx.sessions.find({ query, app }, { windows, signal: ctx.signal })) !== undefined;
+}
+
 const ORDINALS: Readonly<Record<string, number>> = {
   first: 1,
   second: 2,
@@ -168,6 +178,22 @@ const BROWSER_RULES: readonly Rule[] = [
         action: "click",
         target: rawAfter(u.raw, /\b(?:click on|click|tap|press on)\b[\s,:]*/i) || (m[1] ?? ""),
       }),
+  },
+];
+
+const SESSION_RULES: readonly Rule[] = [
+  {
+    id: "session-switch",
+    pattern:
+      /^(?:go to|switch to|open|show|find|bring up|focus)(?: the| my)? (.+?) (?:session|conversation|chat)$|^(?:(?:go to|switch to|open|show|find|bring up|focus) )?(?:(?:the|my) )?(?:([a-z0-9-]+(?: [a-z0-9-]+)?) )?(?:session|conversation|chat) (?:(?:about|for|on|in|named|called) )?(.+)$/,
+    build: async (m, u, ctx) => {
+      const words = (m[1] ?? m[3] ?? "").trim();
+      const app = m[2]?.trim();
+      if (!words) return undefined;
+      return (await hasSession(words, app, ctx))
+        ? plan(u, { action: "switch_session", session: words, ...(app ? { app } : {}) })
+        : undefined;
+    },
   },
 ];
 
@@ -306,6 +332,7 @@ export const BUILTIN_RULES: readonly Rule[] = [
     }),
   ),
   ...BROWSER_RULES,
+  ...SESSION_RULES,
   ...WINDOW_PHRASES.map(
     ([pattern, op]): Rule => ({
       id: `window:${op}`,

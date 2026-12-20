@@ -88,6 +88,19 @@ export const CloseTab = z
   })
   .describe("Close a browser tab by its title or site.");
 
+export const SwitchSession = z
+  .object({
+    action: z.literal("switch_session"),
+    session: z.string().min(1).max(80).describe("words from the session's title or folder"),
+    app: z
+      .string()
+      .min(1)
+      .max(40)
+      .optional()
+      .describe('optional app or provider name to narrow by, e.g. "claude" or "antigravity"'),
+  })
+  .describe("Switch to an open agent session or conversation by its title or folder.");
+
 export const OpenUrl = z
   .object({
     action: z.literal("open_url"),
@@ -203,6 +216,7 @@ export const StepSchema = z.discriminatedUnion("action", [
   ShowWindows,
   SwitchTab,
   CloseTab,
+  SwitchSession,
   OpenUrl,
   WebSearch,
 ]);

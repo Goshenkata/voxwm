@@ -20,6 +20,7 @@ import { matchControl } from "../intent/rules.ts";
 import type { ControlCommand, Utterance } from "../intent/types.ts";
 import type { Request } from "../ipc/protocol.ts";
 import type { ControlTarget } from "../ipc/server.ts";
+import type { SessionServices } from "../sessions/types.ts";
 import type { Phase, Status } from "../status/status.ts";
 import type { Transcriber } from "../stt/types.ts";
 import type { Notifier } from "../ui/notifier.ts";
@@ -40,6 +41,7 @@ export interface DaemonDeps {
   readonly voice: Pick<VoiceTargets, "voiceTarget">;
   readonly apps: AppCatalog;
   readonly browser: BrowserServices;
+  readonly sessions: SessionServices;
   readonly notifier: Notifier;
   readonly log: Logger;
   /** Builds the executor; the daemon supplies how confirmations are asked. */
@@ -320,13 +322,13 @@ export class VoxDaemon implements ControlTarget {
   async #runCommand(utterance: Utterance): Promise<string> {
     const job = new AbortController();
     this.#job = job;
-    const { desktop, router, apps, browser, log } = this.#deps;
+    const { desktop, router, apps, browser, sessions, log } = this.#deps;
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
     try {
       this.#setStatus("thinking", utterance.text);
       const snapshot = lazySnapshot(desktop.wm, job.signal);
-      const context = { snapshot, apps, browser, signal: job.signal };
+      const context = { snapshot, apps, browser, sessions, signal: job.signal };
       const intent = await router.resolve(utterance, context);
       const resolveMs = elapsed();
       if (intent.kind === "control") return this.#control(intent.command);
@@ -338,7 +340,7 @@ export class VoxDaemon implements ControlTarget {
       const plans = await runRounds(
         intent.plan,
         utterance,
-        { desktop, apps, browser, router, executor: this.#executor },
+        { desktop, apps, browser, sessions, router, executor: this.#executor },
         job.signal,
         (plan, round) => {
           const summary = this.#summarize(plan);

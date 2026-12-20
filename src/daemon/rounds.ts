@@ -12,11 +12,14 @@ import type { Desktop } from "../desktop/types.ts";
 import { MAX_ROUNDS } from "../intent/planner.ts";
 import { type IntentRouter, lazySnapshot } from "../intent/router.ts";
 import type { Utterance } from "../intent/types.ts";
+import { NO_SESSIONS } from "../sessions/registry.ts";
+import type { SessionServices } from "../sessions/types.ts";
 
 export interface RoundDeps {
   readonly desktop: Desktop;
   readonly apps: AppCatalog;
   readonly browser: BrowserServices;
+  readonly sessions?: SessionServices;
   readonly router: IntentRouter;
   readonly executor: Pick<Executor, "execute" | "describe">;
   /** Waits for the page after a round; replaceable in tests. */
@@ -33,7 +36,7 @@ export async function runRounds(
   signal: AbortSignal,
   onPlan: (plan: Plan, round: number) => void = () => {},
 ): Promise<readonly Plan[]> {
-  const { desktop, apps, browser, router, executor } = deps;
+  const { desktop, apps, browser, sessions = NO_SESSIONS, router, executor } = deps;
   const wait = deps.waitForPage ?? waitForPageChange;
   const done: Plan[] = [];
   const history: string[] = [];
@@ -52,6 +55,7 @@ export async function runRounds(
       snapshot: lazySnapshot(desktop.wm, signal),
       apps,
       browser,
+      sessions,
       signal,
       history: [...history],
       ...(plan.remaining ? { remaining: plan.remaining } : {}),

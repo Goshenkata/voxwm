@@ -5,6 +5,8 @@ import { CancelledError } from "../core/types.ts";
 import type { Desktop } from "../desktop/types.ts";
 import { lazySnapshot } from "../intent/router.ts";
 import type { DesktopSnapshot } from "../intent/types.ts";
+import { NO_SESSIONS } from "../sessions/registry.ts";
+import type { SessionServices } from "../sessions/types.ts";
 import type { ElementLocator } from "../vision/locator.ts";
 import type {
   ActionContext,
@@ -29,6 +31,7 @@ export interface ExecutorDeps {
   readonly apps: AppCatalog;
   readonly locator: ElementLocator;
   readonly browser: BrowserServices;
+  readonly sessions?: SessionServices;
   readonly handlers: ActionHandlers;
   readonly policy: SafetyPolicy;
   readonly confirm: Confirm;
@@ -50,7 +53,17 @@ export class Executor {
   }
 
   async execute(plan: Plan, signal: AbortSignal): Promise<void> {
-    const { desktop, apps, locator, browser, policy, confirm, notify, onStep } = this.#deps;
+    const {
+      desktop,
+      apps,
+      locator,
+      browser,
+      sessions = NO_SESSIONS,
+      policy,
+      confirm,
+      notify,
+      onStep,
+    } = this.#deps;
     const terminals = new Set(policy.terminals.map((t) => t.toLowerCase()));
     for (const step of plan.steps) {
       signal.throwIfAborted();
@@ -71,6 +84,7 @@ export class Executor {
         apps,
         locator,
         browser,
+        sessions,
         signal,
         snapshot,
         gate,

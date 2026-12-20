@@ -9,6 +9,13 @@ import type {
 } from "../src/browser/types.ts";
 import type { Desktop, WindowInfo, WorkspaceInfo } from "../src/desktop/types.ts";
 import type { DesktopSnapshot, ResolveContext } from "../src/intent/types.ts";
+import { FuzzySessionMatcher, SessionRegistry } from "../src/sessions/registry.ts";
+import type {
+  AgentSession,
+  SessionMatcher,
+  SessionProvider,
+  SessionServices,
+} from "../src/sessions/types.ts";
 
 export const rect = { x: 0, y: 0, width: 1920, height: 1200 };
 
@@ -111,15 +118,71 @@ export function fakeBrowser(
   return { browser, calls };
 }
 
+export function agentSession(
+  partial: Partial<AgentSession> & { id: string; title: string },
+): AgentSession {
+  return {
+    provider: "claude-code",
+    cwd: "/tmp/project",
+    status: "idle",
+    ...partial,
+  };
+}
+
+export const SESSIONS: AgentSession[] = [
+  agentSession({
+    id: "sess-voice",
+    title: "Open source Linux voice dictation",
+    cwd: "/home/u/Projects/voxwm",
+    status: "idle",
+  }),
+  agentSession({
+    id: "sess-db",
+    title: "Database schema migration",
+    cwd: "/home/u/Projects/ledger",
+    status: "busy",
+  }),
+];
+
+/** Session registry with a fake provider that records focus calls. */
+export function fakeSessions(
+  items: readonly AgentSession[] = SESSIONS,
+  options: {
+    matcher?: SessionMatcher;
+    providers?: readonly SessionProvider[];
+  } = {},
+) {
+  const calls: string[] = [];
+  const defaultProvider: SessionProvider = {
+    id: "claude-code",
+    kind: "claude session",
+    aliases: ["claude", "claude code"],
+    sessions: async () => items,
+    focus: async (session) => void calls.push(`session: focus ${session.provider}/${session.id}`),
+  };
+  const sessions: SessionServices = new SessionRegistry(
+    options.providers ?? [defaultProvider],
+    options.matcher ?? new FuzzySessionMatcher(0.4),
+  );
+  return { sessions, calls };
+}
+
 export function resolveContext(
   windows: WindowInfo[] = [],
   apps = fakeApps().apps,
   browser = fakeBrowser().browser,
+  sessions = fakeSessions().sessions,
 ): ResolveContext {
   const snapshot: DesktopSnapshot = {
     windows,
     workspaces: WORKSPACES,
     focused: windows.find((w) => w.focused),
   };
-  return { snapshot: async () => snapshot, apps, browser, signal: new AbortController().signal };
+  return {
+    snapshot: async () => snapshot,
+    apps,
+    browser,
+    sessions,
+    signal: new AbortController().signal,
+  };
 }

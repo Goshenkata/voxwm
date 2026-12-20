@@ -2,6 +2,7 @@ import type { Plan } from "../actions/schema.ts";
 import type { AppCatalog } from "../apps/catalog.ts";
 import type { BrowserServices } from "../browser/types.ts";
 import type { WindowInfo, WorkspaceInfo } from "../desktop/types.ts";
+import type { SessionServices } from "../sessions/types.ts";
 
 /** Commands about voxwm itself rather than the desktop. */
 export type ControlCommand = "stop" | "sleep" | "yes" | "no";
@@ -31,6 +32,7 @@ export interface ResolveContext {
   snapshot(): Promise<DesktopSnapshot>;
   readonly apps: AppCatalog;
   readonly browser: BrowserServices;
+  readonly sessions: SessionServices;
   readonly signal: AbortSignal;
   /** Steps already done for this request, when the planner is asked to continue it. */
   readonly history?: readonly string[];

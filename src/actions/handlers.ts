@@ -11,6 +11,7 @@ import { onWindow, wmCommands } from "../desktop/wm-commands.ts";
 import { describeWindows } from "../intent/describe.ts";
 import type { DesktopSnapshot } from "../intent/types.ts";
 import { findAppWindow } from "../intent/windows.ts";
+import type { SessionServices } from "../sessions/types.ts";
 import { launchDetached } from "../util/process.ts";
 import type { ElementLocator } from "../vision/locator.ts";
 import { formatCombo, type KeyCombo, parseCombo } from "./keys.ts";
@@ -29,6 +30,7 @@ export interface ActionContext {
   readonly apps: AppCatalog;
   readonly locator: ElementLocator;
   readonly browser: BrowserServices;
+  readonly sessions: SessionServices;
   readonly signal: AbortSignal;
   snapshot(): Promise<DesktopSnapshot>;
   /** Asks the user if this step needs confirmation; throws CancelledError when declined. */
@@ -317,6 +319,18 @@ export const actionHandlers: ActionHandlers = {
     run: async (s, c) => {
       const tab = await findTab(c.browser, s.tab, c.signal, { strict: true });
       await c.browser.tabs.close(tab, c.signal);
+    },
+  },
+
+  switch_session: {
+    describe: (s) => `session "${s.session}"${s.app ? ` (${s.app})` : ""}`,
+    risk: safe,
+    run: async (s, c) => {
+      const windows = (await c.snapshot()).windows;
+      await c.sessions.switchTo(
+        { query: s.session, app: s.app },
+        { desktop: c.desktop, windows, signal: c.signal, notify: c.notify },
+      );
     },
   },
 
