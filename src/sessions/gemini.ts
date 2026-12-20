@@ -272,21 +272,21 @@ export interface GeminiSessionMetadata {
 
 const InitialMetadataSchema = z.object({
   sessionId: z.string().min(1),
-  startTime: z.string().optional(),
-  lastUpdated: z.string().optional(),
-  kind: z.string().optional(),
-  summary: z.string().optional(),
+  startTime: z.string().nullish(),
+  lastUpdated: z.string().nullish(),
+  kind: z.string().nullish(),
+  summary: z.string().nullish(),
 });
 
 const MetadataUpdateSchema = z.object({
   $set: z.object({
-    lastUpdated: z.string().optional(),
-    summary: z.string().optional(),
-    kind: z.string().optional(),
+    lastUpdated: z.string().nullish(),
+    summary: z.string().nullish(),
+    kind: z.string().nullish(),
   }),
 });
 
-function parseIsoMs(value: string | undefined): number | undefined {
+function parseIsoMs(value: string | null | undefined): number | undefined {
   if (!value) return undefined;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : undefined;
@@ -347,13 +347,13 @@ export function parseGeminiSessionJsonl(
       const update = MetadataUpdateSchema.safeParse(raw);
       if (!update.success) continue;
       const patch = update.data.$set;
-      if (patch.kind !== undefined) kind = patch.kind;
+      if (patch.kind !== undefined) kind = patch.kind ?? undefined;
       if (patch.lastUpdated !== undefined) {
         const updatedMs = parseIsoMs(patch.lastUpdated);
         if (updatedMs !== undefined) lastUpdatedMs = updatedMs;
       }
       if (patch.summary !== undefined) {
-        summary = patch.summary.trim() || undefined;
+        summary = patch.summary?.trim() || undefined;
       }
     }
   }

@@ -197,12 +197,12 @@ export class FileClaudeDesktopStore implements ClaudeDesktopStore {
         const trimmedDataDir = dataDir?.trim();
         const primaryRoot = trimmedDataDir || this.#configDir;
         const primary = join(primaryRoot, "claude-code-sessions", account, org);
+        if (await isDirectory(primary)) return [primary];
         if (trimmedDataDir && trimmedDataDir !== this.#configDir) {
-          if (await isDirectory(primary)) return [primary];
           const fallback = join(this.#configDir, "claude-code-sessions", account, org);
           if (await isDirectory(fallback)) return [fallback];
         }
-        return [primary];
+        // Stale os-entry-points.json pointing to a removed directory: fall through to scan.
       }
     } catch (error) {
       if (signal.aborted) throw error;
