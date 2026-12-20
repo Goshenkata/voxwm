@@ -123,6 +123,14 @@ export const ConfigSchema = z.object({
       embedding: EmbeddingSettings.optional(),
       /** Chromium's remote debugging address, for clicking page elements by name. Left out: off. */
       cdp_url: z.string().url().optional(),
+      /** The media action's keys for players without a media session handler (YouTube's own). */
+      media: z
+        .object({
+          next_key: Combo.default("shift+n"),
+          previous_key: Combo.default("shift+p"),
+        })
+        .strict()
+        .prefault({}),
     })
     .strict()
     .prefault({ enabled: false }),

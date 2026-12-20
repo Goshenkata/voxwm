@@ -2,9 +2,10 @@
  * voxwm browser bridge. Connects to the local `voxwm` native messaging host and answers its
  * requests: list, switch, close and open tabs, search, go back and forward in the active tab's
  * history, and (where the build has page access, i.e. Firefox) list the active page's buttons,
- * links and fields (numbered) and click or fill one by name or number. Page access only happens when
- * voxwm asks, only in the active tab of the focused window, and returns element names and field
- * values (never a password's). No network requests are made.
+ * links and fields (numbered) and click or fill one by name or number, and read or control the
+ * page's video and audio. Page access only happens when voxwm asks, only in the active tab of the
+ * focused window, and returns element names, field values (never a password's) and media state.
+ * No network requests are made.
  *
  * Shared by the Chromium (MV3 service worker) and Firefox (MV2 background page) builds.
  */
@@ -301,6 +302,123 @@ function voxwmPage({ op, target, limit = 60, action }) {
   return names(found)[0] ?? kind(found);
 }
 
+/**
+ * Runs inside the page (serialized by scripting.executeScript, so it must be self-contained).
+ * The media element's state, and play/pause/seek/mute/next on it. A copy of `pageMedia` in
+ * src/browser/media.ts, which Chromium runs through Playwright: test/media.test.ts runs both.
+ */
+async function voxwmMedia({ op, seconds }) {
+  const w = window;
+  const memory = w.__voxwmMedia ?? { handlers: {}, blocked: false };
+  if (!w.__voxwmMedia) {
+    w.__voxwmMedia = memory;
+    // Pages set media session handlers but can't be asked for them; remember the ones set from now on.
+    try {
+      const session = navigator.mediaSession;
+      const original = session.setActionHandler.bind(session);
+      session.setActionHandler = (action, handler) => {
+        memory.handlers[action] = handler;
+        return original(action, handler);
+      };
+    } catch {
+      // A sandboxed script world can't patch the page's session: next/previous use keys then.
+    }
+  }
+
+  const area = (el) => {
+    const box = el.getBoundingClientRect();
+    const width = Math.min(box.right, innerWidth) - Math.max(box.left, 0);
+    const height = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0);
+    return width > 0 && height > 0 ? width * height : 0;
+  };
+  const visible = (el) => {
+    const style = getComputedStyle(el);
+    return style.visibility !== "hidden" && style.display !== "none";
+  };
+  const media = [...document.querySelectorAll("video, audio")].filter(
+    (el) => el.currentSrc || el.srcObject || el.getAttribute("src") || el.querySelector("source"),
+  );
+  const videos = media
+    .filter((el) => el.tagName === "VIDEO" && visible(el) && area(el) >= 64 * 64)
+    .sort((a, b) => area(b) - area(a));
+  const el =
+    videos[0] ??
+    media.find((m) => !m.paused && !m.ended) ??
+    media.find((m) => m.tagName === "AUDIO") ??
+    media[0];
+  if (!el) return { found: false };
+
+  const snapshot = () => {
+    const status = el.ended ? "ended" : el.paused ? "paused" : "playing";
+    if (status === "playing") memory.blocked = false;
+    const waitingForClick =
+      el.paused &&
+      !el.ended &&
+      el.currentTime === 0 &&
+      el.hasAttribute("autoplay") &&
+      navigator.userActivation?.hasBeenActive === false;
+    return {
+      status,
+      muted: el.muted,
+      currentTime: el.currentTime,
+      duration: Number.isFinite(el.duration) ? el.duration : null,
+      autoplayBlocked: memory.blocked || waitingForClick,
+    };
+  };
+  const result = (extra = {}) => ({ found: true, ...extra, state: snapshot() });
+
+  const play = async () => {
+    try {
+      // play() settles once playback starts, which a slow connection can delay: don't wait for it.
+      await Promise.race([el.play(), new Promise((resolve) => setTimeout(resolve, 3000))]);
+    } catch (error) {
+      const name = error.name;
+      if (name === "NotAllowedError") {
+        memory.blocked = true;
+        return result({
+          error: "the browser blocked playback until you click on the page (autoplay policy)",
+        });
+      }
+      return result({ error: `the page would not play: ${(error).message ?? name}` });
+    }
+    return result();
+  };
+
+  switch (op) {
+    case "state":
+      return result();
+    case "play":
+      return play();
+    case "pause":
+      el.pause();
+      return result();
+    case "toggle":
+      if (el.paused || el.ended) return play();
+      el.pause();
+      return result();
+    case "seek": {
+      if (typeof seconds !== "number" || !Number.isFinite(seconds))
+        return result({ error: "seek needs a number of seconds" });
+      const end = Number.isFinite(el.duration) ? el.duration : Number.POSITIVE_INFINITY;
+      el.currentTime = Math.min(Math.max(el.currentTime + seconds, 0), end);
+      return result();
+    }
+    case "mute":
+    case "unmute":
+      el.muted = op === "mute";
+      return result();
+    case "next":
+    case "previous": {
+      const handler = memory.handlers[op === "next" ? "nexttrack" : "previoustrack"];
+      if (typeof handler !== "function") return result({ handled: false });
+      handler({ action: op === "next" ? "nexttrack" : "previoustrack" });
+      return result({ handled: true });
+    }
+    default:
+      return result({ error: `unknown media request: ${op}` });
+  }
+}
+
 /** Most history steps one request may take, matching the daemon's limit. */
 const MAX_HISTORY_STEPS = 10;
 
@@ -349,13 +467,13 @@ async function navigateHistory({ direction, count = 1 }) {
   return { tabId: tab.id, direction, count: taken };
 }
 
-async function inActivePage(args) {
+async function inActivePage(args, func = voxwmPage) {
   if (!api.scripting) throw new Error("this browser build has no page access");
   const tab = await activeTab();
   if (!tab) throw new Error("no active tab");
   const [frame] = await api.scripting.executeScript({
     target: { tabId: tab.id },
-    func: voxwmPage,
+    func,
     args: [args],
   });
   return frame?.result ?? null;
@@ -391,6 +509,7 @@ const OPS = {
   pageElements: ({ limit }) => inActivePage({ op: "elements", limit }),
   pageClick: ({ target }) => inActivePage({ op: "click", target }),
   pageAct: ({ action }) => inActivePage({ op: "act", action }),
+  media: ({ op, seconds }) => inActivePage({ op, seconds }, voxwmMedia),
   async search({ query }) {
     const current = await activeTab();
     if (BROWSER === "firefox") await api.search.search({ query, tabId: current?.id });
