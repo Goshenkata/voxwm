@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "voxwm",
-  "version": "0.1.0",
-  "description": "Lets voxwm voice control list, switch, close and open tabs.",
+  "version": "0.2.0",
+  "description": "Lets voxwm voice control list, switch, close and open tabs, and go back and forward.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxTXQjoYYyZ1vAv6nov0/CQI+gPfU0GSG7MzmVvxY1RsX3/l+i2bYc4CYg8fIbarqvNnhkM50pURjwwHCjtkpCBav9G2OZ7j6rLtWWBQj87m4DK9XjuhEtCa3nDu7FtX1gli7FrLb20mQi2wB1/OQky0ikwUcvrKrdYOaZHqsLSsWXTk9dK/kLGmnYyn5HiAPEAWJBTRpxfTedjSibeGxcuTZ+DGq+lwTblzHh0jmvvJSWbeRRg+G6Y8+jhkIWOjyP3ARqWMRykNoCqkX3EVKKxKZ/O/N6hkCW3xs3yiH0CeIREQbZBKiIVnqIXKdtHvVvwk3mpK4OZUHyFKbKC0z1QIDAQAB",
   "permissions": ["tabs", "nativeMessaging", "search"],
   "background": { "service_worker": "background.js" }
