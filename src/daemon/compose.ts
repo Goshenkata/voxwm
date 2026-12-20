@@ -12,6 +12,7 @@ import { parseCombo } from "../actions/keys.ts";
 import { type AppCatalog, DesktopAppCatalog } from "../apps/catalog.ts";
 import { systemApps, xdgDefaultBrowser } from "../apps/roles.ts";
 import { describeSystem, gatherSystemFacts } from "../apps/system.ts";
+import { NO_CLIP_RECORDER, RingClipRecorder } from "../audio/clips.ts";
 import { PipeWireSource } from "../audio/pipewire.ts";
 import { SileroVad } from "../audio/silero.ts";
 import { createBrowserServices, dryRunBrowser } from "../browser/services.ts";
@@ -421,6 +422,12 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
     log,
     audio: new PipeWireSource(config.audio.target),
     vad: await SileroVad.load(config.vad.model),
+    clips: config.audio.save_clips.enabled
+      ? new RingClipRecorder({
+          dir: config.audio.save_clips.dir ?? paths.clipsDir(),
+          maxClips: config.audio.save_clips.max_clips,
+        })
+      : NO_CLIP_RECORDER,
     transcriber: new WhisperServerTranscriber({
       url: config.whisper.url,
       language: config.whisper.language,

@@ -69,7 +69,19 @@ export const ConfigSchema = z.object({
     .object({
       /** PipeWire source to record from; empty for the default microphone. */
       target: z.string().optional(),
+      /** Optional ring-buffer clip recorder for benchmarking STT models on real speech. */
+      save_clips: z
+        .object({
+          enabled: z.boolean().default(false),
+          /** Directory for WAV + JSON clips. Defaults to a private folder in `/tmp` (tmpfs/RAM). */
+          dir: z.string().min(1).optional(),
+          /** Maximum number of recent clips kept before the oldest are pruned. */
+          max_clips: z.number().int().min(1).max(1000).default(50),
+        })
+        .strict()
+        .prefault({}),
     })
+    .strict()
     .prefault({}),
 
   vad: z

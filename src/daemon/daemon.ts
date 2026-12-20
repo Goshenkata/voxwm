@@ -8,6 +8,7 @@ import type { Logger } from "pino";
 import type { Executor } from "../actions/executor.ts";
 import type { Plan } from "../actions/schema.ts";
 import type { AppCatalog } from "../apps/catalog.ts";
+import { type ClipMetadata, type ClipRecorder, NO_CLIP_RECORDER } from "../audio/clips.ts";
 import { type SegmenterEvent, UtteranceSegmenter } from "../audio/segmenter.ts";
 import type { AudioSource, AudioStream, VoiceDetector } from "../audio/types.ts";
 import type { BrowserServices } from "../browser/types.ts";
@@ -51,6 +52,7 @@ export interface DaemonDeps {
   readonly audio: AudioSource;
   readonly vad: VoiceDetector;
   readonly transcriber: Transcriber;
+  readonly clips?: ClipRecorder;
   readonly router: IntentRouter;
   /** Chat windows with their own voice input, which voxwm starts and stops instead of acting. */
   readonly voice: Pick<VoiceTargets, "voiceTarget">;
@@ -282,8 +284,15 @@ export class VoxDaemon implements ControlTarget {
     this.#fail(`dictation: ${errorMessage(error)}`);
   }
 
-  #requestLogger(): Logger {
-    return this.#deps.log.child({ req: newRequestId() });
+  #requestLogger(req = newRequestId()): Logger {
+    return this.#deps.log.child({ req });
+  }
+
+  #recordClip(audio: Float32Array, meta: ClipMetadata, log: Logger): void {
+    const recorder = this.#deps.clips ?? NO_CLIP_RECORDER;
+    void recorder.save(audio, meta).catch((error) => {
+      log.warn({ error: errorMessage(error) }, "clip save failed");
+    });
   }
 
   async #transcribe(
@@ -292,29 +301,47 @@ export class VoxDaemon implements ControlTarget {
     handoff?: Promise<Handoff | undefined>,
   ): Promise<void> {
     if (!this.#job && !this.#confirmation) this.#setStatus("transcribing");
-    const log = this.#requestLogger();
+    const req = newRequestId();
+    const log = this.#requestLogger(req);
+    const timestamp = new Date().toISOString();
     let raw: string;
     const started = performance.now();
     try {
       raw = await this.#deps.transcriber.transcribe(audio);
     } catch (error) {
-      log.warn({ error: errorMessage(error), audioMs }, "transcription failed");
+      const errorText = errorMessage(error);
+      log.warn({ error: errorText, audioMs }, "transcription failed");
+      this.#recordClip(audio, { req, timestamp, audioMs, error: errorText }, log);
       // The app recorded it too: let it have it rather than leave it recording.
       await (await handoff)?.finish().catch((e) => this.#handoffFailed(e, log));
-      this.#fail(`speech recognition: ${errorMessage(error)}`);
+      this.#fail(`speech recognition: ${errorText}`);
       return;
     }
+    const transcribeMs = Math.round(performance.now() - started);
     const utterance = toUtterance(raw, this.#commandWord);
     log.info(
       {
         raw,
         addressed: Boolean(utterance.addressed),
         audioMs,
-        ms: Math.round(performance.now() - started),
+        ms: transcribeMs,
       },
       "heard",
     );
     const app = await handoff;
+    this.#recordClip(
+      audio,
+      {
+        req,
+        timestamp,
+        audioMs,
+        raw,
+        addressed: Boolean(utterance.addressed),
+        transcribeMs,
+        ...(app ? { handedOff: app.target.name } : {}),
+      },
+      log,
+    );
     if (app) {
       // The app heard it too. A command for voxwm ("computer, …", "stop listening") throws the
       // app's recording away; anything else is the app's to send.
