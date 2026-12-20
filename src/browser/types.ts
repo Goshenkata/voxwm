@@ -17,6 +17,11 @@ export interface BrowserTab {
   readonly windowFocused: boolean;
 }
 
+export const HISTORY_DIRECTIONS = ["back", "forward"] as const;
+export type HistoryDirection = (typeof HISTORY_DIRECTIONS)[number];
+/** Most pages one back/forward request may move; the extension enforces the same limit. */
+export const MAX_HISTORY_STEPS = 10;
+
 /** Tab operations, answered by the extension in each running browser. */
 export interface TabSource {
   /** Tabs of every connected browser; empty when none is connected. */
@@ -27,6 +32,16 @@ export interface TabSource {
   close(tab: BrowserTab, signal: AbortSignal): Promise<void>;
   open(browser: BrowserName, url: string, newTab: boolean, signal: AbortSignal): Promise<void>;
   search(browser: BrowserName, query: string, signal: AbortSignal): Promise<void>;
+  /**
+   * Goes back or forward `count` pages in the active tab of the browser's focused window. Resolves
+   * with how many pages it moved (fewer when the history runs out); rejects when it can't move.
+   */
+  history(
+    browser: BrowserName,
+    direction: HistoryDirection,
+    count: number,
+    signal: AbortSignal,
+  ): Promise<number>;
   connected(signal: AbortSignal): Promise<readonly BrowserName[]>;
 }
 

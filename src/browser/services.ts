@@ -39,7 +39,7 @@ export function createBrowserServices(config: Config): BrowserServices {
   };
 }
 
-/** Reads tabs and pages for real; logs instead of switching, closing, opening or clicking. */
+/** Reads tabs and pages for real; logs instead of switching, closing, opening, navigating or clicking. */
 export function dryRunBrowser(real: BrowserServices, log: (line: string) => void): BrowserServices {
   const note = (line: string) => async () => log(line);
   return {
@@ -54,6 +54,10 @@ export function dryRunBrowser(real: BrowserServices, log: (line: string) => void
       open: (browser, url, newTab) =>
         note(`tab: ${browser} open ${url}${newTab ? " (new tab)" : ""}`)(),
       search: (browser, query) => note(`tab: ${browser} search "${query}"`)(),
+      history: async (browser, direction, count) => {
+        log(`tab: ${browser} ${direction}${count > 1 ? ` ${count} pages` : ""}`);
+        return count;
+      },
     },
     page: {
       handles: (browser) => real.page.handles(browser),

@@ -21,6 +21,41 @@ export function normalizeUrl(text: string): string {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : `https://${url}`;
 }
 
+/** Where a back/forward step goes. */
+export type HistoryRoute =
+  /** The browser's own history through the extension; `keysIfFails` when it's the window in front. */
+  | { readonly via: "extension"; readonly browser: BrowserName; readonly keysIfFails: boolean }
+  /** Alt+Left / Alt+Right in the focused window. */
+  | { readonly via: "keys" };
+
+/**
+ * Picks how to go back or forward. `named` is a browser the user named, or "any" for "in history"
+ * or "in the browser"; undefined means the focused window.
+ * - A browser in front (or the one named) goes through its extension when connected.
+ * - Other apps, and a browser in front without the extension, get the usual keys.
+ * - A browser named but not in front needs the extension: keys would land in the wrong window.
+ */
+export async function historyRoute(
+  browser: BrowserServices,
+  named: BrowserName | "any" | undefined,
+  snapshot: DesktopSnapshot,
+  signal: AbortSignal,
+): Promise<HistoryRoute> {
+  const focused = snapshot.focused && browserOfApp(snapshot.focused.app);
+  const wanted = named === undefined || named === "any" ? focused : named;
+  if (wanted) {
+    const connected = await browser.tabs.connected(signal);
+    if (connected.includes(wanted))
+      return { via: "extension", browser: wanted, keysIfFails: wanted === focused };
+    if (wanted === focused) return { via: "keys" };
+    throw new Error(`${wanted} is not connected to voxwm`);
+  }
+  if (named === undefined) return { via: "keys" }; // not a browser: no need to ask the extension
+  const [first] = await browser.tabs.connected(signal);
+  if (first) return { via: "extension", browser: first, keysIfFails: false };
+  throw new Error("no browser is connected to voxwm");
+}
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**

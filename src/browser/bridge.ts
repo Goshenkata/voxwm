@@ -9,6 +9,7 @@ import {
   type BrowserName,
   type BrowserTab,
   type ExtensionChannel,
+  type HistoryDirection,
   type TabSource,
 } from "./types.ts";
 
@@ -28,6 +29,7 @@ const Tab = z.object({
   active: z.boolean(),
   windowFocused: z.boolean(),
 });
+const Moved = z.object({ count: z.number().int().min(0) });
 
 interface Endpoint {
   readonly browser: BrowserName;
@@ -149,6 +151,23 @@ export class NativeTabSource implements TabSource, ExtensionChannel {
   search(browser: BrowserName, query: string, signal: AbortSignal): Promise<void> {
     return this.#first(browser, "search", { query }, signal);
   }
+
+  async history(
+    browser: BrowserName,
+    direction: HistoryDirection,
+    count: number,
+    signal: AbortSignal,
+  ): Promise<number> {
+    try {
+      const reply = await this.request(browser, "history", { direction, count }, signal);
+      return Moved.parse(reply).count;
+    } catch (error) {
+      // An extension installed before history support answers "unknown request: history".
+      if (error instanceof Error && /unknown request/.test(error.message))
+        throw new Error(`the voxwm extension in ${browser} is out of date (voxwm browser install)`);
+      throw error;
+    }
+  }
 }
 
 /** When the browser integration is off. */
@@ -168,6 +187,9 @@ export const NO_TABS: TabSource = {
     throw new Error("the browser integration is off");
   },
   search: async () => {
+    throw new Error("the browser integration is off");
+  },
+  history: async () => {
     throw new Error("the browser integration is off");
   },
 };
