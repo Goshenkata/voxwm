@@ -88,9 +88,16 @@ integrations:
       enabled: true
       dir: ~/.claude/sessions
     claude_desktop:
-      # Live Claude Desktop sessions (listed under com.anthropic.Claude).
+      # Claude Desktop Code sessions from ~/.config/Claude/claude-code-sessions/ + live status overlay.
       enabled: true
       dir: ~/.claude/sessions
+      config_dir: ~/.config/Claude
+      limit: 8
+      command: claude-desktop
+    gemini_cli:
+      # Interactive Gemini CLI panes in kitty (mapped via ~/.gemini/projects.json + chats/*.jsonl).
+      enabled: true
+      dir: ~/.gemini
     agy:
       # Interactive Antigravity CLI (`agy`) panes in kitty (mapped via presence/*.lock + SQLite).
       enabled: true

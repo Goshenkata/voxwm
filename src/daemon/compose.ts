@@ -47,11 +47,17 @@ import {
   AntigravityDesktopProvider,
   SqliteAntigravityConversationSource,
 } from "../sessions/antigravity.ts";
+import { ClaudeCodeProvider, FileClaudeSessionSource } from "../sessions/claude.ts";
 import {
-  ClaudeCodeProvider,
   ClaudeDesktopProvider,
-  FileClaudeSessionSource,
-} from "../sessions/claude.ts";
+  ExecClaudeDesktopOpener,
+  FileClaudeDesktopStore,
+} from "../sessions/claude-desktop.ts";
+import {
+  FileGeminiSessionStore,
+  GeminiCliProvider,
+  LinuxProcessStartInspector,
+} from "../sessions/gemini.ts";
 import { SessionsIntegration } from "../sessions/integration.ts";
 import {
   ChainSessionMatcher,
@@ -102,7 +108,24 @@ function createSessionServices(
     providers.push(new ClaudeCodeProvider(claudeSource(settings.claude_code.dir), kitty));
   }
   if (settings.claude_desktop.enabled) {
-    providers.push(new ClaudeDesktopProvider(claudeSource(settings.claude_desktop.dir)));
+    const cd = settings.claude_desktop;
+    providers.push(
+      new ClaudeDesktopProvider(
+        new FileClaudeDesktopStore(cd.config_dir, { cacheTtlMs: 300 }),
+        claudeSource(cd.dir),
+        new ExecClaudeDesktopOpener(cd.command),
+        { limit: cd.limit },
+      ),
+    );
+  }
+  if (settings.gemini_cli.enabled) {
+    providers.push(
+      new GeminiCliProvider(
+        kitty,
+        new FileGeminiSessionStore(settings.gemini_cli.dir),
+        new LinuxProcessStartInspector(),
+      ),
+    );
   }
   if (settings.agy.enabled) {
     providers.push(

@@ -69,7 +69,7 @@ github.com", "put the terminal next to firefox", "click the sign in button". Sen
 several commands always go to the planner: "go to workspace 1, open a terminal and update the
 system, then make firefox fullscreen".
 
-### Agent sessions (Claude Code, Claude Desktop, Antigravity, …)
+### Agent sessions (Claude Code, Claude Desktop, Gemini CLI, Antigravity)
 
 voxwm discovers live sessions from enabled `SessionProvider`s (configured under
 `integrations.sessions`) and lists them under the window they live in:
@@ -86,9 +86,18 @@ Built-in providers:
 - **`claude-code`:** reads live CLI sessions from `~/.claude/sessions/<pid>.json` (checking PID
   liveness and `/proc/<pid>/stat` start time; never reading `*.key` files), pairs them to kitty
   tabs/panes via kitty remote control, and focuses the tab, pane and OS window.
-- **`claude-desktop`:** lists `claude-desktop` sessions under `com.anthropic.Claude`; switching
-  focuses the Claude Desktop window and notifies that picking an individual Desktop session isn't
-  supported yet.
+- **`claude-desktop`:** reads non-archived Code sessions from
+  `~/.config/Claude/claude-code-sessions/<account>/<org>/local_*.json` (discovered via
+  `os-entry-points.json` with a directory-scan fallback; never reads `config.json` or message
+  contents), overlays live `busy`/`idle` status from `~/.claude/sessions/<pid>.json`, and switches
+  directly via `claude-desktop "claude://code/continue?session=<id>&source=gnome_search"` plus
+  window-manager focus.
+- **`gemini-cli`:** detects interactive Gemini CLI panes in kitty (handling Node's
+  `--max-old-space-size` relaunch argv and OSC window titles for `[ready]` / `[working]` /
+  `[action required]`), reads metadata-only summaries from
+  `~/.gemini/tmp/<slug>/chats/session-*.jsonl` (never message contents), and focuses the kitty
+  tab, pane and OS window. No voice target is added by default since Gemini CLI's voice mode is
+  experimental and off by default.
 - **`agy`:** detects interactive Antigravity CLI (`agy`) panes in kitty, maps each running PID to
   its conversation via `/proc/<pid>/fd` (`~/.gemini/antigravity-cli/presence/<uuid>.lock`), reads
   titles/folders/status read-only from `conversation_summaries.db`, and focuses the kitty tab,

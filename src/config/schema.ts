@@ -168,8 +168,22 @@ export const ConfigSchema = z.object({
           claude_desktop: z
             .object({
               enabled: z.boolean().default(true),
-              /** Folder holding Claude's `<pid>.json` session files; `~` expands. */
+              /** Folder holding Claude's `<pid>.json` live session files; `~` expands. */
               dir: z.string().min(1).default("~/.claude/sessions"),
+              /** Folder holding Claude Desktop's `os-entry-points.json` and `claude-code-sessions/`; `~` expands. */
+              config_dir: z.string().min(1).default("~/.config/Claude"),
+              /** Maximum sessions listed under Claude Desktop (running first, then recent). */
+              limit: z.number().int().min(1).default(8),
+              /** Command invoked with the `claude://code/continue` deep link. */
+              command: z.string().min(1).default("claude-desktop"),
+            })
+            .strict()
+            .prefault({}),
+          gemini_cli: z
+            .object({
+              enabled: z.boolean().default(true),
+              /** Folder holding Gemini CLI's `projects.json` and `tmp/<slug>/chats/`; `~` expands. */
+              dir: z.string().min(1).default("~/.gemini"),
             })
             .strict()
             .prefault({}),
