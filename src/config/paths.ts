@@ -16,6 +16,8 @@ export const paths = {
   socket: () => process.env.VOXWM_SOCKET || join(runtimeDir(), "voxwm.sock"),
   /** Where browser bridges listen: one `voxwm-browser-<name>[-<pid>].sock` per running browser. */
   browserSocketDir: () => process.env.VOXWM_BROWSER_DIR || runtimeDir(),
+  /** Default RAM-backed directory for opt-in voice clip recording (`/tmp` is tmpfs on Arch). */
+  clipsDir: () => join("/tmp", `voxwm-clips-${process.getuid?.() ?? 0}`),
 };
 
 /** Expands a leading `~/` so settings can name files in the home folder. */

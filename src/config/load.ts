@@ -37,6 +37,15 @@ export function parseConfig(raw: unknown, source = "config"): Config {
   const config = result.data;
   return {
     ...config,
+    audio: config.audio.save_clips.dir
+      ? {
+          ...config.audio,
+          save_clips: {
+            ...config.audio.save_clips,
+            dir: expandHome(config.audio.save_clips.dir),
+          },
+        }
+      : config.audio,
     vad: { ...config.vad, model: expandHome(config.vad.model) },
     integrations: {
       ...config.integrations,

@@ -69,7 +69,19 @@ export const ConfigSchema = z.object({
     .object({
       /** PipeWire source to record from; empty for the default microphone. */
       target: z.string().optional(),
+      /** Optional ring-buffer clip recorder for benchmarking STT models on real speech. */
+      save_clips: z
+        .object({
+          enabled: z.boolean().default(false),
+          /** Directory for WAV + JSON clips. Defaults to a private folder in `/tmp` (tmpfs/RAM). */
+          dir: z.string().min(1).optional(),
+          /** Maximum number of recent clips kept before the oldest are pruned. */
+          max_clips: z.number().int().min(1).max(1000).default(50),
+        })
+        .strict()
+        .prefault({}),
     })
+    .strict()
     .prefault({}),
 
   vad: z
@@ -98,6 +110,18 @@ export const ConfigSchema = z.object({
       suppress_non_speech: z.boolean().default(false),
       /** Threshold for treating a segment as silence (`no_speech_thold`, 0..1). */
       no_speech_threshold: z.number().min(0).max(1).optional(),
+      /** Automatically append installed apps, open windows, and active sessions to the STT prompt. */
+      auto_context: z
+        .object({
+          enabled: z.boolean().default(true),
+          max_chars: z.number().int().min(100).max(2000).default(320),
+          max_apps: z.number().int().min(0).max(100).default(8),
+          max_sessions: z.number().int().min(0).max(30).default(8),
+        })
+        .strict()
+        .prefault({}),
+      /** Case-insensitive word/phrase replacements applied after transcription (e.g. "code code": "Claude Code"). */
+      replacements: z.record(z.string().min(1), z.string()).default({}),
       timeout_ms: Millis.default(15_000),
     })
     .strict(),

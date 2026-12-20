@@ -1,16 +1,28 @@
 # voxwm settings. Copied to ~/.config/voxwm/config.yaml on first run.
 # Restart the daemon after editing: voxwm restart
 
-# Speech to text: a whisper.cpp `whisper-server`.
+# Speech to text: a local HTTP server exposing POST /inference (qwen3-asr-server or whisper-server).
 whisper:
   url: http://127.0.0.1:8178
   language: en
-  # Spelling/style context hint (recent-context text, max ~224 tokens — not instructions).
-  # Natural sentences with your terms beat a bare word list (8.7% vs 9.9% WER on 144 clips).
-  prompt: "Voice commands for my Arch Linux desktop with Sway and i3. I switch workspaces and open kitty, Alacritty, Firefox, Chromium, VS Code, Neovim and Spotify. I run sudo pacman -Syu, yay, systemctl, git commit, npm test and nvidia-smi, and I talk about Ollama, Gemma, Qwen, Whisper, Claude Code, Antigravity, Opus 5.5, ydotool, wtype, Waybar, GitHub, TypeScript and YouTube."
-  # beam_size: 5              # unset = greedy (faster, better on noisy audio; 5 helps clean speech)
-  suppress_non_speech: false  # true sends suppress_nst=true to suppress non-speech tokens
-  # no_speech_threshold: 0.6  # optional no_speech_thold (0..1) for treating a segment as silence
+  # Concise vocabulary/glossary hint (keep as comma-separated terms — narrative sentences can cause
+  # LLM-based ASR models like Qwen3-ASR to autocomplete the prompt).
+  prompt: "Sway, workspace, Firefox, Chromium, VS Code, kitty, Alacritty, Neovim, Ranger, Spotify, YouTube, Waybar, Claude Code, Antigravity, Ollama, Gemma, Qwen, pacman, yay, systemctl, ydotool, wtype, nvidia-smi, GitHub, TypeScript"
+  # Auto-append live open windows, active agent sessions, open VS Code files, and top apps.
+  auto_context:
+    enabled: true
+    max_chars: 320
+    max_apps: 8
+    max_sessions: 8
+  # Case-insensitive phrase fixes applied right after transcription for recurring mishearings.
+  replacements:
+    "code code": "Claude Code"
+    "quad code": "Claude Code"
+    "opencodecode": "Open Claude Code"
+    "anti-gravity": "Antigravity"
+  # beam_size: 5              # whisper-server only: unset = greedy; 5 helps clean speech
+  suppress_non_speech: false  # whisper-server only: true sends suppress_nst=true
+  # no_speech_threshold: 0.6  # whisper-server only: optional no_speech_thold (0..1)
   timeout_ms: 15000
 
 # Ollama, used by the planner and for finding things on screen.
@@ -51,6 +63,12 @@ audio:
   # PipeWire source to record from (see `wpctl status`); leave out for the default mic.
   # "<sink>.monitor" records what a sink plays (used for testing with synthetic speech).
   # target: alsa_input.pci-0000_00_1f.3.analog-stereo
+  # Optional ring buffer of recent utterances (16 kHz mono WAV + JSON) for STT benchmarking.
+  # Off by default; defaults to a private folder in /tmp (tmpfs in RAM, zero SSD writes).
+  save_clips:
+    enabled: false
+    # dir: /tmp/voxwm-clips-1000
+    max_clips: 50
 
 browser:
   # Tabs through the voxwm extension (`voxwm browser install`), and page clicks in Chromium.

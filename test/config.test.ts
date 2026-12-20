@@ -26,7 +26,13 @@ describe("settings", () => {
     expect(config.whisper.beam_size).toBeUndefined();
     expect(config.whisper.suppress_non_speech).toBe(false);
     expect(config.whisper.no_speech_threshold).toBeUndefined();
+    expect(config.whisper.auto_context.enabled).toBe(true);
+    expect(config.whisper.auto_context.max_chars).toBe(320);
+    expect(config.whisper.replacements["code code"]).toBe("Claude Code");
     expect(config.vad.min_silence_ms).toBe(900);
+    expect(config.audio.save_clips.enabled).toBe(false);
+    expect(config.audio.save_clips.max_clips).toBe(50);
+    expect(config.audio.save_clips.dir).toBeUndefined();
     expect(config.vad.model.startsWith(homedir())).toBe(true);
     expect(config.integrations.sessions.enabled).toBe(true);
     expect(config.integrations.sessions.per_provider).toBe(12);
