@@ -1,15 +1,20 @@
 /**
- * Runs a planned request to the end. When the planner marks a plan as continuing (it needs to see
- * the result, such as search results, before planning the rest), the steps run, the page is given
- * time to change, and the planner is asked again with what was done, up to MAX_ROUNDS.
+ * Runs a request to the end, in rounds of look → plan → act → check. A rule's plan runs once. A
+ * planner's plan runs (or a rule's that only starts the request, such as opening YouTube results
+ * to play something), and unless the planner said the request is finished, voxwm waits for the
+ * page, looks at the desktop again and asks the planner, with what was done so far, to judge the
+ * result ("check") and plan the rest. When it finishes with steps whose effect it couldn't have
+ * seen (a click), one more round checks the result. It stops when the planner finishes, or gives
+ * up at the round or time limit, on no progress, or after failed rounds in a row.
  */
 import type { Executor } from "../actions/executor.ts";
-import type { Plan } from "../actions/schema.ts";
+import type { ActionName, Plan, Step } from "../actions/schema.ts";
 import type { AppCatalog } from "../apps/catalog.ts";
 import { focusedPageElements, waitForPageChange } from "../browser/actions.ts";
 import type { BrowserServices } from "../browser/types.ts";
+import { CancelledError, errorMessage } from "../core/types.ts";
 import type { Desktop } from "../desktop/types.ts";
-import { MAX_ROUNDS } from "../intent/planner.ts";
+import type { DesktopView } from "../integrations/view.ts";
 import { type IntentRouter, lazySnapshot } from "../intent/router.ts";
 import type { Utterance } from "../intent/types.ts";
 import { NO_SESSIONS } from "../sessions/registry.ts";
@@ -22,45 +27,226 @@ export interface RoundDeps {
   readonly sessions?: SessionServices;
   readonly router: IntentRouter;
   readonly executor: Pick<Executor, "execute" | "describe">;
+  /** Looks at the desktop before each later round; without it the planner looks itself. */
+  readonly view?: Pick<DesktopView, "describe">;
   /** Waits for the page after a round; replaceable in tests. */
   readonly waitForPage?: typeof waitForPageChange;
 }
 
-const sameSteps = (a: Plan, b: Plan) => JSON.stringify(a.steps) === JSON.stringify(b.steps);
+export interface LoopLimits {
+  /** Most rounds, the first plan included. */
+  readonly maxRounds: number;
+  /** No new round starts after this long, and a planner call is cut off at it. */
+  readonly timeBudgetMs: number;
+  /** Rounds of history the planner is shown. */
+  readonly historyRounds: number;
+}
 
-/** Executes `first` and any follow-up rounds; calls `onPlan` before each round runs. */
+export const DEFAULT_LIMITS: LoopLimits = { maxRounds: 8, timeBudgetMs: 45_000, historyRounds: 4 };
+
+/** Failed rounds in a row before giving up. */
+export const MAX_FAILED_ROUNDS = 2;
+
+/** Longest wait for the page before a round that only checks a finish (a click shows at once). */
+const CHECK_WAIT_MS = 3_000;
+
+/** Actions whose effect the planner can't know when it plans them: a finish after one is checked. */
+export const UNSEEN_EFFECT: ReadonlySet<ActionName> = new Set<ActionName>(["click", "select"]);
+/** …and these, in a request that already took a round (keys pressed on a page). */
+export const UNSEEN_EFFECT_MIDWAY: ReadonlySet<ActionName> = new Set<ActionName>([
+  "key",
+  "type",
+  "scroll",
+  "media",
+  "history",
+]);
+
+/** One round as it happened, for the planner's history, the logs and "keep going". */
+export interface RoundRecord {
+  /** 1-based, counting resumed rounds too. */
+  readonly round: number;
+  /** The steps, described ("click Sign in"). */
+  readonly steps: readonly string[];
+  /** The planner's judgement of the round before, from what it saw. */
+  readonly check?: string;
+  /** Why a step failed. */
+  readonly error?: string;
+  /** The round checked a finish whose effect couldn't be seen before. */
+  readonly verify?: boolean;
+}
+
+/**
+ * done: finished with success. failed: the planner says it can't be done. gave_up: a limit, no
+ * progress, repeated failures or the planner failing. stopped: cancelled, or a step not confirmed.
+ */
+export type LoopOutcome = "done" | "failed" | "gave_up" | "stopped";
+
+export interface LoopResult {
+  readonly outcome: LoopOutcome;
+  /** In a few words: the planner's own reason, or what stopped it. */
+  readonly reason: string;
+  /** The plans that ran (or were tried), in order. */
+  readonly plans: readonly Plan[];
+  /** Every round, resumed ones included. */
+  readonly rounds: readonly RoundRecord[];
+  /** What the planner last said was left to do. */
+  readonly remaining?: string;
+}
+
+/** An unfinished request picked up again ("keep going"). */
+export interface ResumeState {
+  readonly rounds: readonly RoundRecord[];
+  readonly remaining?: string;
+}
+
+export interface RoundOptions {
+  readonly limits?: Partial<LoopLimits>;
+  /** Continue an earlier, unfinished run of the same request instead of starting from a plan. */
+  readonly resume?: ResumeState;
+  /** Called before each plan runs. */
+  readonly onPlan?: (plan: Plan, round: number) => void;
+  /** Called after each round, with how it went. */
+  readonly onRound?: (record: RoundRecord) => void;
+  /** Milliseconds clock; replaceable in tests. */
+  readonly now?: () => number;
+}
+
+/** Whether a finish after these steps needs one more look to be believed. */
+export function needsCheck(steps: readonly Step[], midway: boolean): boolean {
+  return steps.some(
+    (s) => UNSEEN_EFFECT.has(s.action) || (midway && UNSEEN_EFFECT_MIDWAY.has(s.action)),
+  );
+}
+
+/** The last rounds as lines for the planner: "saw: …; did: …; failed: …". */
+export function historyLines(rounds: readonly RoundRecord[], keep: number): string[] {
+  return rounds.slice(-keep).map((r) => {
+    const line = [
+      ...(r.check ? [`saw: ${r.check}`] : []),
+      r.steps.length ? `did: ${r.steps.join(", ")}` : "did nothing",
+      ...(r.error ? [`failed: ${r.error}`] : []),
+    ].join("; ");
+    return line.length > 400 ? `${line.slice(0, 399)}…` : line;
+  });
+}
+
+/** Runs `first` (or, resuming, starts by asking the planner) until the request is done or not. */
 export async function runRounds(
-  first: Plan,
+  first: Plan | undefined,
   utterance: Utterance,
   deps: RoundDeps,
   signal: AbortSignal,
-  onPlan: (plan: Plan, round: number) => void = () => {},
-): Promise<readonly Plan[]> {
+  options: RoundOptions = {},
+): Promise<LoopResult> {
   const { desktop, apps, browser, sessions = NO_SESSIONS, router, executor } = deps;
+  const onPlan = options.onPlan ?? (() => {});
+  // A fixed command runs once, as it always did: its failures and cancels are the caller's. One
+  // that only starts a request (continues) goes on like a planner's.
+  if (first && first.origin !== "planner" && !first.continues) {
+    onPlan(first, 1);
+    await executor.execute(first, signal);
+    const steps = first.steps.map((s) => executor.describe(s));
+    return { outcome: "done", reason: "done", plans: [first], rounds: [{ round: 1, steps }] };
+  }
+
+  const limits = { ...DEFAULT_LIMITS, ...options.limits };
   const wait = deps.waitForPage ?? waitForPageChange;
-  const done: Plan[] = [];
-  const history: string[] = [];
+  const now = options.now ?? (() => performance.now());
+  const started = now();
+  const rounds: RoundRecord[] = [...(options.resume?.rounds ?? [])];
+  const plans: Plan[] = [];
+  /** View and steps of rounds that ran without failing: the same pair again is no progress. */
+  const seen = new Set<string>();
+  let remaining = options.resume?.remaining;
+  let failures = 0;
+  let verify = false;
   let plan = first;
-  for (let round = 1; ; round++) {
-    const pageBefore = plan.continues
-      ? await focusedPageElements(desktop, browser, signal)
-      : undefined;
-    onPlan(plan, round);
-    await executor.execute(plan, signal);
-    done.push(plan);
-    history.push(...plan.steps.map((step) => executor.describe(step)));
-    if (!plan.continues || round >= MAX_ROUNDS) return done;
-    await wait(desktop, browser, pageBefore, signal);
-    const next = await router.resolve(utterance, {
-      snapshot: lazySnapshot(desktop.wm, signal),
-      apps,
-      browser,
-      sessions,
-      signal,
-      history: [...history],
-      ...(plan.remaining ? { remaining: plan.remaining } : {}),
-    });
-    if (next.kind !== "plan" || sameSteps(next.plan, plan)) return done;
-    plan = next.plan;
+  const outOfTime = () => now() - started >= limits.timeBudgetMs;
+  const notDone = () => `not done after ${Math.round(limits.timeBudgetMs / 1000)} s`;
+  const result = (outcome: LoopOutcome, reason: string): LoopResult => ({
+    outcome,
+    reason,
+    plans,
+    rounds,
+    ...(remaining ? { remaining } : {}),
+  });
+
+  try {
+    for (let round = 1; ; round++) {
+      signal.throwIfAborted();
+      let key: string | undefined;
+      if (!plan) {
+        if (round > limits.maxRounds)
+          return result("gave_up", `not done after ${limits.maxRounds} rounds`);
+        if (outOfTime()) return result("gave_up", notDone());
+        const snapshot = lazySnapshot(desktop.wm, signal);
+        const view = deps.view ? await deps.view.describe(await snapshot(), signal) : undefined;
+        const left = limits.timeBudgetMs - (now() - started);
+        const intent = await router.resolve(utterance, {
+          snapshot,
+          apps,
+          browser,
+          sessions,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.ceil(left)))]),
+          history: historyLines(rounds, limits.historyRounds),
+          ...(remaining ? { remaining } : {}),
+          ...(view !== undefined ? { view } : {}),
+          ...(verify ? { verify: true } : {}),
+        });
+        signal.throwIfAborted();
+        if (intent.kind !== "plan") return result("gave_up", "the planner had nothing to do");
+        plan = intent.plan;
+        if (view !== undefined) {
+          key = `${view}\n${JSON.stringify(plan.steps)}`;
+          if (seen.has(key))
+            return result("gave_up", "no progress: the same steps on the same screen");
+        }
+      }
+
+      const current: Plan = plan;
+      plan = undefined;
+      const { finish } = current;
+      const willLook = !finish || (finish.success && needsCheck(current.steps, rounds.length > 0));
+      onPlan(current, round);
+      let error: string | undefined;
+      let pageBefore: readonly string[] | undefined;
+      if (current.steps.length > 0) {
+        if (willLook) pageBefore = await focusedPageElements(desktop, browser, signal);
+        try {
+          await executor.execute(current, signal);
+        } catch (e) {
+          if (signal.aborted || e instanceof CancelledError) throw e;
+          error = errorMessage(e);
+          pageBefore = undefined; // nothing to wait for
+        }
+      }
+      plans.push(current);
+      const record: RoundRecord = {
+        round: rounds.length + 1,
+        steps: current.steps.map((s) => executor.describe(s)),
+        ...(current.check ? { check: current.check } : {}),
+        ...(error ? { error } : {}),
+        ...(verify ? { verify: true } : {}),
+      };
+      rounds.push(record);
+      options.onRound?.(record);
+
+      if (error) {
+        if (++failures >= MAX_FAILED_ROUNDS) return result("gave_up", `failed again: ${error}`);
+        verify = false;
+      } else {
+        failures = 0;
+        if (key) seen.add(key);
+        if (finish && !finish.success) return result("failed", finish.reason);
+        if (finish && !willLook) return result("done", finish.reason);
+        verify = Boolean(finish);
+        remaining = finish ? undefined : (current.remaining ?? remaining);
+      }
+      await wait(desktop, browser, pageBefore, signal, verify ? { timeoutMs: CHECK_WAIT_MS } : {});
+    }
+  } catch (e) {
+    if (signal.aborted || e instanceof CancelledError)
+      return result("stopped", signal.aborted ? "stopped" : errorMessage(e));
+    return result("gave_up", outOfTime() ? notDone() : errorMessage(e));
   }
 }

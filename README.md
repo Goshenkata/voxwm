@@ -20,7 +20,8 @@ mic ─pw-record─▶ Silero VAD ─▶ utterance ─▶ whisper-server ─▶ 
 | | |
 |---|---|
 | `$mod+c` or click the bar icon | listening on / off (the microphone is closed when off) |
-| `$mod+Escape`, right-click, or say "stop" | cancel the running command |
+| `$mod+Escape`, right-click, or say "stop" / "cancel that" | cancel the running command |
+| "keep going" / "continue" | pick up the last request that stopped before it was done (for 2 minutes) |
 | "yes" / "no" | answer a confirmation (planned Enter, destructive shortcuts or clicks) |
 | "stop listening" | microphone off |
 
@@ -170,9 +171,14 @@ model only, but it is in the prompt, so anything printed in a terminal (a token,
 echoed by mistake) is too.
 
 `launch` waits for the new window (up to 5 s) and can place it ("open a terminal on the right").
-When later steps depend on a page that hasn't loaded (search results), the planner says what's
-left; voxwm runs the first steps, waits for the page to settle and asks again with only that, up
-to 4 rounds: "play some Adele on YouTube" opens the results, then clicks a video.
+Multi-step requests run in rounds of look, act, check. When later steps depend on what it can't
+see yet (search results), the planner says what's left; voxwm runs the first steps, waits for the
+page to settle, looks at the desktop again and asks the planner, with what was done so far, to
+judge the result and plan the rest. A finish after a click is checked with one more look.
+"play some Adele on YouTube" opens the results (a fixed phrase), then the planner clicks a video,
+sees it paused, plays it, and sees it playing. It gives up after `agent.max_rounds` (8) rounds,
+`agent.time_budget_ms` (45 s), the same steps on the same screen, or two failed rounds in a row,
+and then a notification says what's left; "keep going" tries again from there.
 
 ## Commands
 

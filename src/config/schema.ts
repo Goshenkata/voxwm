@@ -326,6 +326,21 @@ export const ConfigSchema = z.object({
     .array(z.object({ phrase: z.string().min(1), steps: StepListSchema.min(1) }).strict())
     .default([]),
 
+  /** Multi-step requests: the planner looks, acts and checks in rounds until the goal is met. */
+  agent: z
+    .object({
+      /** Most planner rounds for one request (each: look, plan, act). */
+      max_rounds: z.number().int().min(1).max(30).default(8),
+      /** Most time one request may take before voxwm gives up and says what's left. */
+      time_budget_ms: Millis.default(45_000),
+      /** Rounds of history (steps, checks, failures) the planner is shown. */
+      history_rounds: z.number().int().min(1).max(10).default(4),
+      /** How long an unfinished request is kept for "keep going". */
+      resume_ms: Millis.default(120_000),
+    })
+    .strict()
+    .prefault({}),
+
   ui: z
     .object({
       notify: z.boolean().default(true),
