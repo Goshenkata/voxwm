@@ -206,7 +206,7 @@ describe("scenario: keep going", () => {
     expect(resumed?.utterance.raw).toBe("play some jazz on youtube");
     expect(resumed?.history).toEqual([
       "did: open https://www.youtube.com/results?search_query=jazz",
-      `saw: the results are listed; did: click link "${videosFor("jazz")[0]}"`,
+      `did: click link "${videosFor("jazz")[0]}"`,
     ]);
     expect(await run("keep going")).toBe("nothing to continue");
   });

@@ -101,7 +101,7 @@ export const CloseTab = z
     action: z.literal("close_tab"),
     tab: z.string().min(1).max(80).describe("words from the tab's title or site"),
   })
-  .describe("Close a browser tab by its title or site.");
+  .describe("Close a browser tab by its title or site. The current tab: key ctrl+w.");
 
 export const SwitchSession = z
   .object({
@@ -240,7 +240,9 @@ export const Key = z
       .describe('key combos pressed in order, e.g. ["ctrl+t"] or ["ctrl+l", "ctrl+c"]'),
     ref: PageRef.optional().describe("a page element to focus first, then press the keys on it"),
   })
-  .describe("Press keys or shortcuts in the focused window, or on a page element.");
+  .describe(
+    "Press keys or shortcuts in the focused window, or on a numbered page element (voxwm focuses it first).",
+  );
 
 export const TypeText = z
   .object({
@@ -290,7 +292,7 @@ export const SelectOption = z
 
 export const Wait = z
   .object({ action: z.literal("wait"), ms: z.number().int().min(50).max(5000) })
-  .describe("Wait, e.g. for an app to open before typing into it.");
+  .describe("Wait, e.g. for a dialog to settle. Not needed after launch, which waits by itself.");
 
 export const StepSchema = z.discriminatedUnion("action", [
   FocusWorkspace,

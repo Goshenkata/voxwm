@@ -41,9 +41,13 @@ export class SessionsIntegration implements WindowIntegration {
       if (session.windowId === undefined) continue;
       const shown = counts.get(provider.id) ?? 0;
       if (shown >= this.#limits.perProvider) continue;
-      counts.set(provider.id, shown + 1);
       const line = formatSessionLine(provider.kind, session, this.#limits.titleLength);
-      lines.set(session.windowId, [...(lines.get(session.windowId) ?? []), line]);
+      const under = lines.get(session.windowId) ?? [];
+      // Sessions that read the same (untitled ones, clipped titles) can't be told apart by voice:
+      // one line for them all saves the planner's tokens.
+      if (under.includes(line)) continue;
+      counts.set(provider.id, shown + 1);
+      lines.set(session.windowId, [...under, line]);
     }
     return lines;
   }
