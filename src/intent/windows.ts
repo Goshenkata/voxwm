@@ -11,7 +11,9 @@ function matchScore(query: string, window: WindowInfo): number {
   const app = norm(window.app);
   const title = norm(window.title);
   if (app && app === query) return 4;
-  if (app && (app.includes(query) || query.includes(app))) return 3;
+  // "firefox window" contains the app; a whole sentence that mentions firefox does not count.
+  if (app && (app.includes(query) || (query.includes(app) && query.split(" ").length <= 3)))
+    return 3;
   if (` ${title} `.includes(` ${query} `)) return 2;
   if (query.split(" ").every((word) => title.includes(word))) return 1;
   return 0;

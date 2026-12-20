@@ -64,3 +64,66 @@ export async function findTab(
   if (!tab) throw new Error(`no tab matches "${description}"`);
   return tab;
 }
+
+function pauseUnless(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
+}
+
+/** The controls on the focused browser page, or undefined when no such page is in front. */
+export async function focusedPageElements(
+  desktop: Desktop,
+  browser: BrowserServices,
+  signal: AbortSignal,
+): Promise<readonly string[] | undefined> {
+  const windows = await desktop.wm.windows(signal);
+  const focused = windows.find((w) => w.focused);
+  const name = focused ? browserOfApp(focused.app) : undefined;
+  if (!name || !browser.page.handles(name)) return undefined;
+  return browser.page.elements(name, signal).catch(() => undefined);
+}
+
+const same = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * Waits until the focused page shows something other than `before` and has stopped changing,
+ * or `timeoutMs` passes. Pages like YouTube draw their frame first and the results a second
+ * later, so it waits at least `minMs` and then for `stableReads` reads in a row that agree.
+ * Without a controllable page in front it just gives the last step a moment to take effect.
+ */
+export async function waitForPageChange(
+  desktop: Desktop,
+  browser: BrowserServices,
+  before: readonly string[] | undefined,
+  signal: AbortSignal,
+  {
+    timeoutMs = 8_000,
+    minMs = 1_200,
+    pollMs = 400,
+    stableReads = 3,
+  }: { timeoutMs?: number; minMs?: number; pollMs?: number; stableReads?: number } = {},
+): Promise<void> {
+  const started = performance.now();
+  let last: readonly string[] | undefined;
+  let agreeing = 0;
+  while (performance.now() - started < timeoutMs) {
+    await pauseUnless(pollMs, signal);
+    const now = await focusedPageElements(desktop, browser, signal);
+    if (now === undefined) return; // no page in front: nothing to wait for
+    agreeing = last !== undefined && same(now, last) ? agreeing + 1 : 1;
+    last = now;
+    const changed = before === undefined || !same(now, before);
+    const settled = agreeing >= stableReads && now.length > 0;
+    if (changed && settled && performance.now() - started >= minMs) return;
+  }
+}

@@ -64,8 +64,32 @@ Page clicks go through Playwright in Chromium and through the extension in Firef
 runs a small script in the active tab only when voxwm asks, and returns element names only. Pages
 a browser keeps from extensions (`about:` pages, the add-on store) fall back to the vision model.
 
-Anything else goes to the planner (about 0.2 s with Gemma 4 E4B): "open a new tab and go to
-github.com", "put the terminal next to firefox", "click the sign in button".
+Anything else goes to the planner (about 1 s with Gemma 4 E4B): "open a new tab and go to
+github.com", "put the terminal next to firefox", "click the sign in button". Sentences with
+several commands always go to the planner: "go to workspace 1, open a terminal and update the
+system, then make firefox fullscreen".
+
+### What the planner sees
+
+`voxwm view` prints it: the system (distribution, package managers, terminal, browser, editor),
+then every workspace with its windows (position, focus, tabbed/stacked, floating), and under each
+window what its **integration** knows:
+
+```
+Workspace 9 (current):
+  firefox "Adele - YouTube — Mozilla Firefox" (right, focused)
+      tab 1: Adele - YouTube (youtube.com) [current]
+      page: link "Adele - Someone Like You (Official Music Video) 4 minutes, 4"
+      page: button "Search"
+  kitty "~" (left)
+```
+
+- **Browser:** each window's tabs (12 at most), and the focused page's buttons and links (40).
+
+`launch` waits for the new window (up to 5 s) and can place it ("open a terminal on the right").
+When later steps depend on a page that hasn't loaded (search results), the planner says what's
+left; voxwm runs the first steps, waits for the page to settle and asks again with only that, up
+to 4 rounds: "play some Adele on YouTube" opens the results, then clicks a video.
 
 ## Commands
 
@@ -76,6 +100,7 @@ voxwm confirm yes|no
 voxwm status [--follow] [--format polybar|waybar|json|plain]
 voxwm plan <text>         show the steps for a command, without doing it
 voxwm windows             list the open windows on each workspace
+voxwm view                what the planner sees: system, windows, tabs, page items, terminals
 voxwm transcribe <file>   run a recording through voice detection and Whisper
 voxwm daemon [--dry-run] [--foreground] [--listen]
 voxwm doctor              check tools, servers and models
@@ -192,7 +217,9 @@ differently.
 | `src/desktop/` | `types.ts` the Desktop interfaces; `i3-compatible.ts` one window manager class for i3 and Sway; `x11.ts`, `wayland.ts` input and capture; `backends.ts` the only place that tells i3 from Sway |
 | `src/audio/` | PipeWire capture, Silero VAD, the utterance segmenter |
 | `src/intent/` | transcript cleanup, fixed-phrase rules, the Ollama planner, the router |
-| `src/daemon/` | the daemon's state machine, `compose.ts` (builds everything from the settings) |
+| `src/integrations/` | `types.ts` the `WindowIntegration` interface; `view.ts` the planner's desktop view; one file per kind of app (`browser.ts`, …) |
+| `src/apps/` | the app catalog, role apps (terminal, browser), system facts for the planner |
+| `src/daemon/` | the daemon's state machine, `rounds.ts` (plan, run, look, plan again), `compose.ts` (builds everything from the settings) |
 | `src/browser/` | `types.ts` the browser interfaces; `host.ts` the native-messaging host the extension starts; `bridge.ts` voxwm's side of it; `match.ts` text and embedding tab matching; `page.ts` Playwright page clicks; `install.ts` |
 | `extension/` | one `background.js` for both browsers, a manifest for each |
 | `src/ipc/`, `src/status/` | the control socket and the bar formats |
@@ -200,7 +227,9 @@ differently.
 **Add an action:** a schema in `actions/schema.ts` (listed in `StepSchema`) and a handler in
 `actions/handlers.ts`; the compiler refuses a missing handler, and the planner's prompt and JSON
 schema pick it up automatically. **Add a session type:** a `DesktopBackend` in `desktop/backends.ts`.
-**Add a phrase:** a rule in `intent/rules.ts`, or a macro in the settings.
+**Add a phrase:** a rule in `intent/rules.ts`, or a macro in the settings. **Teach voxwm about
+an app:** a `WindowIntegration` in `src/integrations/` (lines under its windows, and optionally
+taking dictation), added to the list in `daemon/compose.ts`.
 
 ## Tests
 

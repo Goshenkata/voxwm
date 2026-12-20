@@ -113,9 +113,18 @@ export const Resize = z
   })
   .describe("Resize the focused window.");
 
+export const PLACES = ["right", "left", "below", "above"] as const;
+
 export const Launch = z
-  .object({ action: z.literal("launch"), app: z.string().min(1).max(60) })
-  .describe("Open an installed application by name.");
+  .object({
+    action: z.literal("launch"),
+    app: z.string().min(1).max(60),
+    place: z
+      .enum(PLACES)
+      .optional()
+      .describe("where the new window goes, next to the focused window"),
+  })
+  .describe("Open an installed application by name; the next steps wait for its window.");
 
 const ComboText = z
   .string()
@@ -202,4 +211,8 @@ export interface Plan {
   readonly origin: PlanOrigin;
   /** What the user said, for the bar and the logs. */
   readonly request: string;
+  /** The planner wants to see the result and plan more steps (e.g. after a page loads). */
+  readonly continues?: boolean;
+  /** With continues: what is left to do, in the planner's words ("click the first video"). */
+  readonly remaining?: string;
 }

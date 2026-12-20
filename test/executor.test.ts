@@ -38,6 +38,7 @@ function setup(
       return options.answer ?? true;
     },
     notify: (title, body) => notes.push(`${title}: ${body}`),
+    launchWaitMs: 0,
   });
   const run = (origin: PlanOrigin, ...steps: Step[]) => {
     const plan: Plan = { steps, origin, request: "test" };

@@ -13,6 +13,7 @@ import type {
   Risk,
   RiskContext,
 } from "./handlers.ts";
+import { LAUNCH_WAIT_MS } from "./handlers.ts";
 import type { Plan, Step } from "./schema.ts";
 
 export interface SafetyPolicy {
@@ -33,6 +34,8 @@ export interface ExecutorDeps {
   readonly confirm: Confirm;
   readonly notify: (title: string, body: string) => void;
   readonly onStep?: (description: string) => void;
+  /** How long launch waits for the new window (default LAUNCH_WAIT_MS). */
+  readonly launchWaitMs?: number;
 }
 
 export class Executor {
@@ -72,6 +75,7 @@ export class Executor {
         snapshot,
         gate,
         notify,
+        launchWaitMs: this.#deps.launchWaitMs ?? LAUNCH_WAIT_MS,
       };
       onStep?.(description);
       if (!handler.gatesItself) await gate();

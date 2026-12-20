@@ -10,6 +10,7 @@ import type { AppCatalog } from "../src/apps/catalog.ts";
 import { NO_TABS } from "../src/browser/bridge.ts";
 import { FuzzyTabMatcher } from "../src/browser/match.ts";
 import { NO_PAGE } from "../src/browser/types.ts";
+import { DesktopView } from "../src/integrations/view.ts";
 import { toUtterance } from "../src/intent/normalize.ts";
 import { OllamaPlanner } from "../src/intent/planner.ts";
 import type { DesktopSnapshot, Intent } from "../src/intent/types.ts";
@@ -159,6 +160,7 @@ for (const spec of process.argv.slice(2).map(parseSpec)) {
     contextLength: spec.ctx ?? 8192,
     timeoutMs: 180_000,
     windowManager: "i3",
+    view: new DesktopView([]),
   });
   const run = async (text: string): Promise<{ intent?: Intent; error?: string; ms: number }> => {
     const started = performance.now();

@@ -137,6 +137,14 @@ program
   });
 
 program
+  .command("view")
+  .description("print what the planner sees: system, workspaces, windows and their details")
+  .action(async () => {
+    const { viewText } = await import("./daemon/tools.ts");
+    console.log(await viewText());
+  });
+
+program
   .command("windows")
   .description("list the open windows on each workspace")
   .action(async () => {

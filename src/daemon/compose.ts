@@ -9,6 +9,7 @@ import { Executor } from "../actions/executor.ts";
 import { actionHandlers } from "../actions/handlers.ts";
 import { type AppCatalog, DesktopAppCatalog } from "../apps/catalog.ts";
 import { systemApps, xdgDefaultBrowser } from "../apps/roles.ts";
+import { describeSystem, gatherSystemFacts } from "../apps/system.ts";
 import { PipeWireSource } from "../audio/pipewire.ts";
 import { SileroVad } from "../audio/silero.ts";
 import { createBrowserServices, dryRunBrowser } from "../browser/services.ts";
@@ -19,6 +20,8 @@ import type { Config } from "../config/schema.ts";
 import { createDesktop } from "../desktop/backends.ts";
 import { dryRunDesktop } from "../desktop/dry-run.ts";
 import type { Desktop } from "../desktop/types.ts";
+import { BrowserIntegration } from "../integrations/browser.ts";
+import { DesktopView } from "../integrations/view.ts";
 import { OllamaPlanner } from "../intent/planner.ts";
 import { IntentRouter } from "../intent/router.ts";
 import { BUILTIN_RULES, macroRules, RuleResolver } from "../intent/rules.ts";
@@ -56,7 +59,12 @@ export async function createCommandParts(
     wmVariables: (signal) => desktop.wm.variables(signal),
     defaultBrowser: xdgDefaultBrowser,
   });
-  const apps: AppCatalog = await DesktopAppCatalog.load({ ...roles, ...config.apps });
+  const appTargets = { ...roles, ...config.apps };
+  const apps: AppCatalog = await DesktopAppCatalog.load(appTargets);
+  const view = new DesktopView([new BrowserIntegration(browser)]);
+  const system = describeSystem(
+    await gatherSystemFacts({ windowManager: desktop.wm.name, apps: appTargets }),
+  );
   const plannerOllama = new OllamaClient(
     modelUrl(config.planner, config),
     config.ollama.keep_alive,
@@ -72,6 +80,8 @@ export async function createCommandParts(
         contextLength: config.planner.num_ctx,
         timeoutMs: config.planner.timeout_ms,
         windowManager: desktop.wm.name,
+        system,
+        view,
       }),
     );
   }
@@ -86,7 +96,7 @@ export async function createCommandParts(
         },
       )
     : new DisabledLocator();
-  return { apps, router: new IntentRouter(resolvers), locator, browser };
+  return { apps, router: new IntentRouter(resolvers), locator, browser, view, system };
 }
 
 export async function createDaemon(config: Config, options: ComposeOptions = {}) {

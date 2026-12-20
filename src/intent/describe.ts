@@ -36,25 +36,46 @@ function windowsOn(workspace: string, windows: readonly WindowInfo[]): WindowInf
 
 function line(window: WindowInfo, siblings: readonly WindowInfo[]): string {
   const title = window.title.length > 50 ? `${window.title.slice(0, 49)}…` : window.title;
-  const tags = [positionOf(window, siblings), ...(window.focused ? ["focused"] : [])];
+  const tags = [
+    window.floating ? "floating" : positionOf(window, siblings),
+    ...(window.container === "tabbed" || window.container === "stacked"
+      ? [`in a ${window.container} group`]
+      : []),
+    ...(window.focused ? ["focused"] : []),
+  ];
   return `${window.app}${title ? ` "${title}"` : ""} (${tags.join(", ")})`;
 }
 
-function workspaceBlock(workspace: WorkspaceInfo, windows: readonly WindowInfo[]): string {
+/** Extra lines under some windows (tabs, terminal output), keyed by window id. */
+export type WindowDetails = ReadonlyMap<number, readonly string[]>;
+
+function workspaceBlock(
+  workspace: WorkspaceInfo,
+  windows: readonly WindowInfo[],
+  details: WindowDetails,
+): string {
   const here = windowsOn(workspace.name, windows);
+  // Positions are among the tiled windows; floating ones sit on top of them.
+  const tiled = here.filter((w) => !w.floating);
   const head = `Workspace ${workspace.name}${workspace.focused ? " (current)" : ""}`;
-  return here.length === 0
-    ? `${head}: empty`
-    : `${head}:\n${here.map((w) => `  ${line(w, here)}`).join("\n")}`;
+  if (here.length === 0) return `${head}: empty`;
+  const lines = here.flatMap((w) => [
+    `  ${line(w, tiled)}`,
+    ...(details.get(w.id) ?? []).map((detail) => `      ${detail}`),
+  ]);
+  return `${head}:\n${lines.join("\n")}`;
 }
 
 const order = (w: WorkspaceInfo) => (w.num < 0 ? Number.POSITIVE_INFINITY : w.num);
 
-/** Every workspace, the current one first. */
-export function describeWindows(snapshot: DesktopSnapshot): string {
+/** Every workspace, the current one first, with any details under their windows. */
+export function describeWindows(
+  snapshot: DesktopSnapshot,
+  details: WindowDetails = new Map(),
+): string {
   const ordered = [...snapshot.workspaces].sort(
     // Named workspaces have num -1; they go after the numbered ones.
     (a, b) => Number(b.focused) - Number(a.focused) || order(a) - order(b),
   );
-  return ordered.map((w) => workspaceBlock(w, snapshot.windows)).join("\n");
+  return ordered.map((w) => workspaceBlock(w, snapshot.windows, details)).join("\n");
 }

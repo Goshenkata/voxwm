@@ -406,6 +406,23 @@ export function matchControl(utterance: Utterance): ControlCommand | undefined {
   return rule?.id as ControlCommand | undefined;
 }
 
+/** Verbs that start a second command after "and": "open firefox and play some music". */
+const NEXT_COMMAND =
+  "open|launch|start|go|switch|move|put|send|close|kill|quit|make|play|type|search|look|focus|show|run|split|resize|fullscreen|maximize|bring";
+
+const COMPOUND = new RegExp(
+  `\\b(?:and |and also |then |after that |afterwards )(?:then )?(?:${NEXT_COMMAND})\\b`,
+);
+
+/**
+ * Whether an utterance holds more than one command ("go to workspace 1 then open a terminal").
+ * Fixed phrases match one command, so these go to the planner whole. "type ls and press enter",
+ * "press ctrl l then ctrl c" and "move it to workspace 2 and follow" stay single commands.
+ */
+export function isCompound(text: string): boolean {
+  return COMPOUND.test(text);
+}
+
 export class RuleResolver implements Resolver {
   readonly name = "rules";
   readonly #rules: readonly Rule[];
@@ -415,6 +432,9 @@ export class RuleResolver implements Resolver {
   }
 
   async resolve(utterance: Utterance, context: ResolveContext): Promise<Intent | undefined> {
+    // Several commands, or a later round of a multi-step request: the planner's job.
+    if (isCompound(utterance.text) || context.remaining || context.history?.length)
+      return undefined;
     for (const rule of this.#rules) {
       const match = rule.pattern.exec(utterance.text);
       if (!match) continue;

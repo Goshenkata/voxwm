@@ -33,6 +33,9 @@ export const wmCommands = {
   focusDirection: (direction: Direction) => `focus ${direction}`,
   moveDirection: (direction: Direction) => `move ${direction}`,
   focusWindow: (id: number) => `[con_id=${id}] focus`,
+  /** The split that makes the next window open on that side of the focused one. */
+  splitFor: (place: "right" | "left" | "below" | "above") =>
+    place === "right" || place === "left" ? "split horizontal" : "split vertical",
   resize: (change: "grow" | "shrink", dimension: "width" | "height", percent: number) =>
     `resize ${change} ${dimension} ${percent} px or ${percent} ppt`,
   window: (op: WindowOp): string => WINDOW_OPS[op],

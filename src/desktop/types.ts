@@ -13,6 +13,9 @@ export interface WindowInfo {
   readonly workspace: string;
   readonly focused: boolean;
   readonly rect: Rect;
+  /** Layout of the container holding it: "splith", "splitv", "tabbed" or "stacked". */
+  readonly container?: string;
+  readonly floating?: boolean;
 }
 
 export interface WorkspaceInfo {

@@ -22,6 +22,7 @@ import type { ControlTarget } from "../ipc/server.ts";
 import type { Phase, Status } from "../status/status.ts";
 import type { Transcriber } from "../stt/types.ts";
 import type { Notifier } from "../ui/notifier.ts";
+import { runRounds } from "./rounds.ts";
 
 export interface DaemonDeps {
   readonly config: Config;
@@ -240,11 +241,19 @@ export class VoxDaemon implements ControlTarget {
         this.#settle(`? ${utterance.text}`);
         return intent.reason;
       }
-      const summary = this.#summarize(intent.plan);
-      log.info({ origin: intent.plan.origin, steps: intent.plan.steps, resolveMs }, "running");
-      this.#setStatus("acting", summary);
-      await this.#executor.execute(intent.plan, job.signal);
-      log.info({ resolveMs, totalMs: elapsed() }, "done");
+      const plans = await runRounds(
+        intent.plan,
+        utterance,
+        { desktop, apps, browser, router, executor: this.#executor },
+        job.signal,
+        (plan, round) => {
+          const summary = this.#summarize(plan);
+          log.info({ origin: plan.origin, steps: plan.steps, round, resolveMs }, "running");
+          this.#setStatus("acting", summary);
+        },
+      );
+      const summary = plans.map((p) => this.#summarize(p)).join(", ");
+      log.info({ resolveMs, rounds: plans.length, totalMs: elapsed() }, "done");
       this.#settle(summary);
       return `done: ${summary}`;
     } catch (error) {

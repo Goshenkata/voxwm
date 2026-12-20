@@ -35,6 +35,8 @@ export interface ActionContext {
   gate(question?: string): Promise<void>;
   /** Shows the user a longer text (a desktop notification). */
   notify(title: string, body: string): void;
+  /** How long launch waits for the new window. */
+  readonly launchWaitMs: number;
 }
 
 export interface ActionHandler<S extends Step> {
@@ -110,6 +112,26 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** How long launch waits for the new window before moving on without it. */
+export const LAUNCH_WAIT_MS = 5_000;
+const LAUNCH_POLL_MS = 100;
+
+/** Waits for a window that isn't in `before`; undefined if none appears in time. */
+async function newWindow(
+  c: ActionContext,
+  before: ReadonlySet<number>,
+  timeoutMs: number,
+): Promise<WindowInfo | undefined> {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
+    await sleep(LAUNCH_POLL_MS, c.signal);
+    const windows = await c.desktop.wm.windows(c.signal);
+    const fresh = windows.filter((w) => !before.has(w.id));
+    if (fresh.length) return fresh.find((w) => w.focused) ?? fresh[0];
+  }
+  return undefined;
+}
+
 export const actionHandlers: ActionHandlers = {
   focus_workspace: {
     describe: (s) => `workspace ${s.workspace}`,
@@ -175,12 +197,23 @@ export const actionHandlers: ActionHandlers = {
   },
 
   launch: {
-    describe: (s) => `open ${s.app}`,
+    describe: (s) => `open ${s.app}${s.place ? ` (${s.place})` : ""}`,
     risk: safe,
     run: async (s, c) => {
       const app = c.apps.find(s.app);
       if (!app) throw new Error(`no installed app called "${s.app}"`);
+      const before = new Set((await c.desktop.wm.windows(c.signal)).map((w) => w.id));
+      // The new window opens next to the focused one, in the direction of its split.
+      if (s.place) await c.desktop.wm.command(wmCommands.splitFor(s.place), c.signal);
       c.apps.launch(app);
+      const window = await newWindow(c, before, c.launchWaitMs);
+      if (!window) return; // it may have reused a window; carry on
+      await c.desktop.wm.command(wmCommands.focusWindow(window.id), c.signal);
+      if (s.place === "left" || s.place === "above")
+        await c.desktop.wm.command(
+          wmCommands.moveDirection(s.place === "left" ? "left" : "up"),
+          c.signal,
+        );
     },
   },
 

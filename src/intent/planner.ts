@@ -4,10 +4,9 @@
  */
 import { z } from "zod";
 import { StepListSchema, StepSchema } from "../actions/schema.ts";
-import { browserOfApp, hostOf } from "../browser/types.ts";
+import type { DesktopView } from "../integrations/view.ts";
 import type { OllamaClient } from "../llm/ollama.ts";
-import { describeWindows } from "./describe.ts";
-import type { DesktopSnapshot, Intent, ResolveContext, Resolver, Utterance } from "./types.ts";
+import type { Intent, ResolveContext, Resolver, Utterance } from "./types.ts";
 
 export interface PlannerOptions {
   readonly model: string;
@@ -15,9 +14,27 @@ export interface PlannerOptions {
   readonly contextLength?: number | undefined;
   readonly timeoutMs: number;
   readonly windowManager: string;
+  /** describeSystem's text: distribution, package managers, terminal, browser, editor. */
+  readonly system?: string;
+  /** Workspaces, windows and what each window's integration knows. */
+  readonly view: DesktopView;
 }
 
-const PlanReply = z.object({ steps: StepListSchema });
+const PlanReply = z.object({
+  steps: StepListSchema,
+  done: z
+    .boolean()
+    .optional()
+    .describe("false when you need to see the result before planning the rest"),
+  next: z
+    .string()
+    .max(200)
+    .optional()
+    .describe('with "done": false, what is left to do, in a few words'),
+});
+
+/** Rounds of see-then-plan for one request, so a confused model can't loop forever. */
+export const MAX_ROUNDS = 4;
 
 /** One line per action, generated from the schemas so the prompt never drifts from them. */
 export function describeActions(): string {
@@ -34,6 +51,12 @@ export function describeActions(): string {
 
 const EXAMPLES = `Examples:
 "open github in a new tab" -> {"steps":[{"action":"open_url","url":"github.com","new_tab":true}]}
+"open a terminal on the right and run htop" -> {"steps":[{"action":"launch","app":"terminal","place":"right"},{"action":"type","text":"htop","submit":true}]}
+"open firefox with a terminal on the right and open vim in it" -> {"steps":[{"action":"launch","app":"browser"},{"action":"launch","app":"terminal","place":"right"},{"action":"type","text":"nvim","submit":true}]}
+"close the terminal" -> {"steps":[{"action":"window","op":"close","window":"terminal"}]}
+"put firefox and the terminal side by side on workspace 3" -> {"steps":[{"action":"move_to_workspace","workspace":3,"window":"firefox"},{"action":"move_to_workspace","workspace":3,"window":"terminal","follow":true}]}
+"play some jazz on youtube" -> {"steps":[{"action":"open_url","url":"https://www.youtube.com/results?search_query=jazz","new_tab":false}],"done":false,"next":"click the first jazz video"}
+  then, asked to "click the first jazz video" with the results page listed: {"steps":[{"action":"click","target":"<the first video title listed>"}],"done":true}
 "go to my email" -> {"steps":[{"action":"switch_tab","tab":"Gmail"}]}
 "put this on workspace 4 and go there" -> {"steps":[{"action":"move_to_workspace","workspace":4,"follow":true}]}
 "look up the weather in Sofia" -> {"steps":[{"action":"web_search","query":"weather in Sofia"}]}
@@ -42,7 +65,8 @@ const EXAMPLES = `Examples:
 
 export function systemPrompt(windowManager: string): string {
   return `You turn voice commands into steps on a Linux desktop running the ${windowManager} tiling window manager.
-Reply with JSON: {"steps": [...]}. Actions:
+You are given the system and every workspace with its windows (position, focus, layout). Under a window: "tab N:" lines are its browser tabs, "page:" lines the clickable items on the focused page, "$" lines a terminal's recent commands and output.
+Reply with JSON: {"steps": [...], "done": true|false}. Actions:
 ${describeActions()}
 
 Rules:
@@ -50,42 +74,17 @@ Rules:
 - Key combos look like "ctrl+t", "ctrl+shift+t", "alt+Left", "Return", "Escape", "F5". Modifiers: ctrl, shift, alt, super.
 - Common shortcuts: new tab ctrl+t, close tab ctrl+w, address bar ctrl+l, reload F5, back alt+Left, copy ctrl+c, paste ctrl+v, save ctrl+s, find ctrl+f.
 - Only launch apps from the installed list.
-- In a browser, use switch_tab for open tabs, open_url for addresses and web_search for searches. For click, use the element's name from "Clickable on this page" when it is listed.
+- In a browser, use switch_tab for open tabs, open_url for addresses and web_search for searches. For click, copy the quoted name of a "page:" line exactly.
+- "workspace N" always means focus_workspace N, even when that workspace is empty or not listed; workspace_step is only for "next", "previous" and "last".
+- Steps run in order; each acts on the window focused after the step before. launch focuses the new window, so typing right after it goes there.
+- To run a shell command, open or focus the terminal, then type the command with "submit": true. Use this system's own commands (see System). Terminal programs (vim, nvim, htop, the text editor) are run this way too, never launched as apps.
+- Windows are closed, moved and focused with window, move_window and focus_window (window: an app name, "terminal" or "browser"); close_tab and switch_tab are only for browser tabs.
+- To play or find something on YouTube, open https://www.youtube.com/results?search_query=<words> and continue ("done": false) to click a result.
+- launch with "place" puts the new window right/left/below/above the focused window; focus_window another window first to place it next to that one.
+- Set "done": false only when later steps depend on what you can't see yet, such as search results, and say in "next" what is left; you will then be asked to do just that, with the new page. Otherwise "done": true.
 - If the request is not something to do on the desktop, or you are unsure, reply {"steps": []}.
 
 ${EXAMPLES}`;
-}
-
-export function describeDesktop(snapshot: DesktopSnapshot, apps: readonly string[]): string {
-  return `${describeWindows(snapshot)}\nInstalled apps: ${apps.slice(0, 80).join(", ")}`;
-}
-
-/** The focused browser's tabs and, with page control, the page's links and buttons. */
-export async function describeBrowser(
-  snapshot: DesktopSnapshot,
-  context: ResolveContext,
-): Promise<string> {
-  const focused = snapshot.focused;
-  const browser = focused && browserOfApp(focused.app);
-  if (!browser) return "";
-  const { tabs, page } = context.browser;
-  const [all, elements] = await Promise.all([
-    tabs.tabs(context.signal).catch(() => []),
-    page.handles(browser) ? page.elements(browser, context.signal).catch(() => []) : [],
-  ]);
-  const here = all.filter((t) => t.browser === browser && t.windowFocused).slice(0, 25);
-  const lines: string[] = [];
-  if (here.length) {
-    lines.push(
-      `Tabs in this ${browser} window:`,
-      ...here.map(
-        (t) =>
-          `  ${t.index + 1}. ${t.title.slice(0, 70)} (${hostOf(t.url)})${t.active ? " [current]" : ""}`,
-      ),
-    );
-  }
-  if (elements.length) lines.push("Clickable on this page:", ...elements.map((e) => `  ${e}`));
-  return lines.join("\n");
 }
 
 export class OllamaPlanner implements Resolver {
@@ -100,27 +99,38 @@ export class OllamaPlanner implements Resolver {
 
   async resolve(utterance: Utterance, context: ResolveContext): Promise<Intent> {
     const snapshot = await context.snapshot();
-    const browser = await describeBrowser(snapshot, context);
-    const desktop = [describeDesktop(snapshot, context.apps.names()), browser]
-      .filter(Boolean)
-      .join("\n");
+    const view = await this.#options.view.describe(snapshot, context.signal);
+    const apps = `Installed apps: ${context.apps.names().slice(0, 80).join(", ")}`;
+    const desktop = [this.#options.system ?? "", view, apps].filter(Boolean).join("\n");
+    const request = context.remaining
+      ? [
+          `Request: "${context.remaining}"`,
+          `(This finishes "${utterance.raw}"; already done: ${(context.history ?? []).join(", ")}.)`,
+        ].join("\n")
+      : `Request: "${utterance.raw}"`;
     const reply = await this.#ollama.structured(PlanReply, {
       model: this.#options.model,
       think: this.#options.think,
       contextLength: this.#options.contextLength,
       timeoutMs: this.#options.timeoutMs,
       signal: context.signal,
-      maxTokens: 400,
+      maxTokens: 600,
       messages: [
         { role: "system", content: systemPrompt(this.#options.windowManager) },
-        { role: "user", content: `${desktop}\n\nRequest: "${utterance.raw}"` },
+        { role: "user", content: `${desktop}\n\n${request}` },
       ],
     });
     if (reply.steps.length === 0)
       return { kind: "ignore", reason: "the planner had no steps for it" };
     return {
       kind: "plan",
-      plan: { steps: reply.steps, origin: "planner", request: utterance.raw },
+      plan: {
+        steps: reply.steps,
+        origin: "planner",
+        request: utterance.raw,
+        ...(reply.done === false ? { continues: true } : {}),
+        ...(reply.done === false && reply.next ? { remaining: reply.next } : {}),
+      },
     };
   }
 }

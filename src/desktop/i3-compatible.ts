@@ -35,6 +35,7 @@ interface TreeNode {
   id: number;
   type: string;
   name?: string | null;
+  layout?: string | null;
   focused?: boolean;
   rect: Rect;
   app_id?: string | null;
@@ -49,6 +50,7 @@ const TreeSchema: z.ZodType<TreeNode> = z.lazy(() =>
     id: z.number(),
     type: z.string(),
     name: z.string().nullish(),
+    layout: z.string().nullish(),
     focused: z.boolean().optional(),
     rect: RectSchema,
     app_id: z.string().nullish(),
@@ -68,12 +70,12 @@ function appOf(node: TreeNode): string | undefined {
 /** Collects the leaf windows of a layout tree, with the workspace each one is on. */
 export function windowsFromTree(root: TreeNode): WindowInfo[] {
   const found: WindowInfo[] = [];
-  const visit = (node: TreeNode, workspace: string) => {
+  const visit = (node: TreeNode, workspace: string, container: string, floating: boolean) => {
     const here = node.type === "workspace" ? (node.name ?? workspace) : workspace;
-    const children = [...(node.nodes ?? []), ...(node.floating_nodes ?? [])];
     const app = appOf(node);
+    const isLeaf = (node.nodes ?? []).length === 0 && (node.floating_nodes ?? []).length === 0;
     // Windows outside any workspace are bars and docks, not apps.
-    if (children.length === 0 && app !== undefined && here !== "" && here !== "__i3_scratch") {
+    if (isLeaf && app !== undefined && here !== "" && here !== "__i3_scratch") {
       found.push({
         id: node.id,
         app,
@@ -81,11 +83,15 @@ export function windowsFromTree(root: TreeNode): WindowInfo[] {
         workspace: here,
         focused: node.focused === true,
         rect: node.rect,
+        ...(container ? { container } : {}),
+        ...(floating ? { floating } : {}),
       });
     }
-    for (const child of children) visit(child, here);
+    const layout = node.layout && node.layout !== "output" ? node.layout : container;
+    for (const child of node.nodes ?? []) visit(child, here, layout, floating);
+    for (const child of node.floating_nodes ?? []) visit(child, here, layout, true);
   };
-  visit(root, "");
+  visit(root, "", "", false);
   return found;
 }
 

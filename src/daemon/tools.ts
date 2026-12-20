@@ -41,6 +41,16 @@ export async function planText(text: string): Promise<Intent> {
   });
 }
 
+/** What the planner sees: the system, every workspace and window, and their integrations' details. */
+export async function viewText(): Promise<string> {
+  const config = await loadConfig();
+  const desktop = createDesktop();
+  const { view, system } = await createCommandParts(config, desktop);
+  const signal = AbortSignal.timeout(10_000);
+  const snapshot = await lazySnapshot(desktop.wm, signal)();
+  return `${system}\n${await view.describe(snapshot, signal)}`;
+}
+
 /** The open windows on every workspace, as text. */
 export async function windowsText(): Promise<string> {
   const desktop = createDesktop();

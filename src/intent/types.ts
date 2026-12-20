@@ -30,6 +30,10 @@ export interface ResolveContext {
   readonly apps: AppCatalog;
   readonly browser: BrowserServices;
   readonly signal: AbortSignal;
+  /** Steps already done for this request, when the planner is asked to continue it. */
+  readonly history?: readonly string[];
+  /** What the planner said was left to do, when it is asked to continue. */
+  readonly remaining?: string;
 }
 
 /** Turns an utterance into an intent, or returns undefined to let the next resolver try. */
