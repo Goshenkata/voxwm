@@ -180,7 +180,7 @@ export function replyIntent(
 }
 
 /** The request, and when continuing it, what was done so far and what to do now. */
-export function requestText(utterance: Utterance, context: ResolveContext): string {
+function requestText(utterance: Utterance, context: ResolveContext): string {
   const request = `Request: "${utterance.raw}"`;
   if (!context.history?.length) return request;
   return [

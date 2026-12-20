@@ -418,8 +418,12 @@ export class VoxDaemon implements ControlTarget {
         },
       );
       if (result.outcome !== "done") return this.#unfinishedRequest(request, result);
-      const summary = result.plans.map((p) => this.#summarize(p)).join(", ");
-      log.info({ resolveMs, rounds: result.plans.length, totalMs: elapsed() }, "done");
+      const summary = result.plans
+        .filter((p) => p.steps.length > 0)
+        .map((p) => this.#summarize(p))
+        .join(", ");
+      const { reason } = result;
+      log.info({ resolveMs, rounds: result.plans.length, totalMs: elapsed(), reason }, "done");
       this.#settle(summary);
       return `done: ${summary}`;
     } catch (error) {
@@ -453,7 +457,8 @@ export class VoxDaemon implements ControlTarget {
       this.#settle("cancelled");
       return "cancelled";
     }
-    const { outcome, reason, remaining, rounds } = result;
+    const { outcome, remaining, rounds } = result;
+    const reason = result.reason.replace(/[.!\s]+$/, "");
     log.warn({ request: utterance.raw, outcome, reason, remaining, rounds }, "not finished");
     const left = remaining ? ` Left to do: ${remaining}.` : "";
     this.#setStatus("error", `not finished: ${reason}`);

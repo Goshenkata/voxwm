@@ -241,6 +241,36 @@ describe("the round loop", () => {
     expect(ran).toHaveLength(4); // the first plan, then rounds starting at 0, 20 and 40 s
   });
 
+  it("cuts a slow planner call off at the time budget", async () => {
+    const { deps } = setup();
+    const slow: Resolver = {
+      name: "planner",
+      resolve: (_u, ctx) =>
+        new Promise((_resolve, reject) =>
+          ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason), { once: true }),
+        ),
+    };
+    const result = await run(
+      plan({ steps: [open("a")], next: "x" }, false),
+      {
+        ...deps,
+        router: new IntentRouter([slow]),
+      },
+      { limits: { timeBudgetMs: 600 } },
+    );
+    expect(result).toMatchObject({ outcome: "gave_up", reason: "not done after 1 s" });
+  });
+
+  it("waits only briefly for the page before a round that checks a finish", async () => {
+    const waits: unknown[] = [];
+    const { deps } = setup({
+      replies: [{ steps: [], finish: { success: true, reason: "playing" } }],
+    });
+    const first = plan({ steps: [click("Play")], finish: { success: true, reason: "x" } });
+    await run(first, { ...deps, waitForPage: async (...args) => void waits.push(args[4]) });
+    expect(waits).toEqual([{ timeoutMs: 3_000 }]);
+  });
+
   it("gives up on the same steps on the same screen", async () => {
     const same = { steps: [open("b")], next: "more" };
     const { deps, ran } = setup({ replies: [same, same, same] });

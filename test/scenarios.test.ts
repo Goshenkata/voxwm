@@ -175,14 +175,15 @@ describe("scenario: an impossible goal", () => {
         : {
             check: "no results",
             steps: [],
-            finish: { success: false, reason: "YouTube has no zebra polka video" },
+            finish: { success: false, reason: "YouTube has no zebra polka video." },
           },
     );
     const { run, notifications } = await daemonFor(world, planner);
     expect(await run("play the zebra polka on youtube")).toBe(
       "failed: YouTube has no zebra polka video",
     );
-    expect(notifications[0]).toContain("YouTube has no zebra polka video");
+    expect(notifications[0]).toContain("YouTube has no zebra polka video. Left to do");
+    expect(notifications[0]).not.toContain("..");
   });
 });
 
@@ -195,7 +196,7 @@ describe("scenario: keep going", () => {
     expect(world.playing).toBe(false);
     expect(notifications).toHaveLength(1);
 
-    expect(await run("keep going")).toMatch(/^done: /);
+    expect(await run("keep going")).toBe("done: press k");
     expect(world.playing).toBe(true);
     // The resumed planner saw what was already done.
     const resumed = planner.turns[1];

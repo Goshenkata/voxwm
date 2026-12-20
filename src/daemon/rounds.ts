@@ -36,7 +36,7 @@ export interface RoundDeps {
 export interface LoopLimits {
   /** Most rounds, the first plan included. */
   readonly maxRounds: number;
-  /** No new round starts after this long. */
+  /** No new round starts after this long, and a planner call is cut off at it. */
   readonly timeBudgetMs: number;
   /** Rounds of history the planner is shown. */
   readonly historyRounds: number;
@@ -46,6 +46,9 @@ export const DEFAULT_LIMITS: LoopLimits = { maxRounds: 8, timeBudgetMs: 45_000, 
 
 /** Failed rounds in a row before giving up. */
 export const MAX_FAILED_ROUNDS = 2;
+
+/** Longest wait for the page before a round that only checks a finish (a click shows at once). */
+const CHECK_WAIT_MS = 3_000;
 
 /** Actions whose effect the planner can't know when it plans them: a finish after one is checked. */
 export const UNSEEN_EFFECT: ReadonlySet<ActionName> = new Set<ActionName>(["click"]);
@@ -156,6 +159,8 @@ export async function runRounds(
   let failures = 0;
   let verify = false;
   let plan = first;
+  const outOfTime = () => now() - started >= limits.timeBudgetMs;
+  const notDone = () => `not done after ${Math.round(limits.timeBudgetMs / 1000)} s`;
   const result = (outcome: LoopOutcome, reason: string): LoopResult => ({
     outcome,
     reason,
@@ -171,16 +176,16 @@ export async function runRounds(
       if (!plan) {
         if (round > limits.maxRounds)
           return result("gave_up", `not done after ${limits.maxRounds} rounds`);
-        if (now() - started >= limits.timeBudgetMs)
-          return result("gave_up", `not done after ${Math.round(limits.timeBudgetMs / 1000)} s`);
+        if (outOfTime()) return result("gave_up", notDone());
         const snapshot = lazySnapshot(desktop.wm, signal);
         const view = deps.view ? await deps.view.describe(await snapshot(), signal) : undefined;
+        const left = limits.timeBudgetMs - (now() - started);
         const intent = await router.resolve(utterance, {
           snapshot,
           apps,
           browser,
           sessions,
-          signal,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.ceil(left)))]),
           history: historyLines(rounds, limits.historyRounds),
           ...(remaining ? { remaining } : {}),
           ...(view !== undefined ? { view } : {}),
@@ -235,11 +240,11 @@ export async function runRounds(
         verify = Boolean(finish);
         remaining = finish ? undefined : (current.remaining ?? remaining);
       }
-      await wait(desktop, browser, pageBefore, signal);
+      await wait(desktop, browser, pageBefore, signal, verify ? { timeoutMs: CHECK_WAIT_MS } : {});
     }
   } catch (e) {
     if (signal.aborted || e instanceof CancelledError)
       return result("stopped", signal.aborted ? "stopped" : errorMessage(e));
-    return result("gave_up", errorMessage(e));
+    return result("gave_up", outOfTime() ? notDone() : errorMessage(e));
   }
 }
