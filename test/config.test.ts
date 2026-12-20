@@ -8,6 +8,17 @@ import { FORMATTERS } from "../src/status/format.ts";
 const example = async () => parse(await readFile(EXAMPLE_CONFIG, "utf8"));
 
 describe("settings", () => {
+  it("has media keys for players without a media session handler, checked as key combos", async () => {
+    const raw = await example();
+    expect(parseConfig(raw).browser.media).toEqual({
+      next_key: "shift+n",
+      previous_key: "shift+p",
+    });
+    expect(() =>
+      parseConfig({ ...raw, browser: { ...raw.browser, media: { next_key: "nope nope" } } }),
+    ).toThrow();
+  });
+
   it("the example file is valid and expands ~", async () => {
     const config = parseConfig(await example());
     expect(config.whisper.url).toBe("http://127.0.0.1:8178");

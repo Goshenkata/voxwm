@@ -53,6 +53,7 @@ Any window phrase can name an open window by app or title; without one it acts o
 | Addresses | "open github.com" (new tab), "go to archlinux dot org" (this tab) |
 | Search | "search for arch linux wiki" (the browser's default search engine) |
 | History | "go back", "go forward", "go back 2 pages", "go forward in history", "go back in firefox" (uses the browser extension when a connected browser is focused or named; falls back to `Alt+Left` / `Alt+Right` in other apps or when the extension isn't connected) |
+| Media | "play", "pause", "resume", "next video", "previous song", "skip ahead 30 seconds", "rewind a minute", "mute", "unmute" (on the focused browser's video or audio through the extension or, in Chromium, the debugging port; `media: playing 1:23 / 4:05` shows under the window in `voxwm view`. With no browser in front or no media on the page it presses the system media keys; "next" uses the page's media session handler if voxwm saw it set, else `browser.media.next_key`. A blocked autoplay is reported as an error) |
 | Clicks | "click English", "click the sign in button", "click the search box" (found by name on the page, no screenshot) |
 
 A tab name is matched as text first (Fuse.js), then by meaning with EmbeddingGemma through Ollama,
