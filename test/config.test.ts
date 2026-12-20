@@ -12,6 +12,10 @@ describe("settings", () => {
     const config = parseConfig(await example());
     expect(config.whisper.url).toBe("http://127.0.0.1:8178");
     expect(config.vad.model.startsWith(homedir())).toBe(true);
+    expect(config.integrations.sessions.enabled).toBe(true);
+    expect(config.integrations.sessions.per_provider).toBe(12);
+    expect(config.integrations.sessions.claude_code.dir.startsWith(homedir())).toBe(true);
+    expect(config.integrations.sessions.claude_desktop.dir.startsWith(homedir())).toBe(true);
     expect(config.macros).toEqual([]); // examples are commented out
   });
 

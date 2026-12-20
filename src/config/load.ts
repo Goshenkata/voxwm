@@ -38,6 +38,20 @@ export function parseConfig(raw: unknown, source = "config"): Config {
   return {
     ...config,
     vad: { ...config.vad, model: expandHome(config.vad.model) },
+    integrations: {
+      ...config.integrations,
+      sessions: {
+        ...config.integrations.sessions,
+        claude_code: {
+          ...config.integrations.sessions.claude_code,
+          dir: expandHome(config.integrations.sessions.claude_code.dir),
+        },
+        claude_desktop: {
+          ...config.integrations.sessions.claude_desktop,
+          dir: expandHome(config.integrations.sessions.claude_desktop.dir),
+        },
+      },
+    },
     log: config.log.file ? { ...config.log, file: expandHome(config.log.file) } : config.log,
   };
 }

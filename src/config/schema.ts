@@ -19,6 +19,16 @@ const ModelEndpoint = z.object({
   timeout_ms: Millis.default(30_000),
 });
 
+const EmbeddingSettings = z
+  .object({
+    url: z.string().url().optional(),
+    model: z.string().min(1),
+    min_similarity: z.number().min(-1).max(1).default(0.2),
+    min_margin: z.number().min(0).max(1).default(0.05),
+    timeout_ms: Millis.default(5_000),
+  })
+  .strict();
+
 const Combo = z
   .string()
   .min(1)
@@ -104,16 +114,7 @@ export const ConfigSchema = z.object({
       /** Fuse.js threshold for tab titles: 0 exact … 1 anything. */
       fuzzy_threshold: z.number().min(0).max(1).default(0.4),
       /** Embedding model for tabs the fuzzy match misses ("my email" → Gmail). Left out: off. */
-      embedding: z
-        .object({
-          url: z.string().url().optional(),
-          model: z.string().min(1),
-          min_similarity: z.number().min(-1).max(1).default(0.2),
-          min_margin: z.number().min(0).max(1).default(0.05),
-          timeout_ms: Millis.default(5_000),
-        })
-        .strict()
-        .optional(),
+      embedding: EmbeddingSettings.optional(),
       /** Chromium's remote debugging address, for clicking page elements by name. Left out: off. */
       cdp_url: z.string().url().optional(),
     })
@@ -141,6 +142,35 @@ export const ConfigSchema = z.object({
           /** Last lines of output under the focused terminal, and under the others. */
           output_lines: z.number().int().min(0).default(10),
           other_output_lines: z.number().int().min(0).default(3),
+        })
+        .strict()
+        .prefault({}),
+      /** Open agent sessions and conversations (Claude Code, Claude Desktop, and future providers). */
+      sessions: z
+        .object({
+          enabled: z.boolean().default(true),
+          /** Fuse.js threshold for session titles: 0 exact … 1 anything. */
+          fuzzy_threshold: z.number().min(0).max(1).default(0.4),
+          /** Maximum sessions listed per provider in the planner's view. */
+          per_provider: z.number().int().min(0).default(12),
+          /** Embedding model for descriptions sharing no words with the title; defaults to browser.embedding. */
+          embedding: EmbeddingSettings.optional(),
+          claude_code: z
+            .object({
+              enabled: z.boolean().default(true),
+              /** Folder holding Claude Code's `<pid>.json` session files; `~` expands. */
+              dir: z.string().min(1).default("~/.claude/sessions"),
+            })
+            .strict()
+            .prefault({}),
+          claude_desktop: z
+            .object({
+              enabled: z.boolean().default(true),
+              /** Folder holding Claude's `<pid>.json` session files; `~` expands. */
+              dir: z.string().min(1).default("~/.claude/sessions"),
+            })
+            .strict()
+            .prefault({}),
         })
         .strict()
         .prefault({}),
