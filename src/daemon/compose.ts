@@ -75,6 +75,9 @@ import {
   SessionRegistry,
 } from "../sessions/registry.ts";
 import type { SessionMatcher, SessionProvider, SessionServices } from "../sessions/types.ts";
+import { DesktopSttContextProvider, NO_STT_CONTEXT } from "../stt/context.ts";
+import { ReplacingTranscriber } from "../stt/replacements.ts";
+import type { Transcriber } from "../stt/types.ts";
 import { WhisperServerTranscriber } from "../stt/whisper-server.ts";
 import { NotifySendNotifier, SilentNotifier } from "../ui/notifier.ts";
 import { createJournalSink, type JournalSink } from "../util/journal.ts";
@@ -356,6 +359,7 @@ export async function createCommandParts(
     browser,
     sessions,
     editors,
+    vscodeBridge,
     view,
     system,
     voice,
@@ -403,12 +407,34 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
     realKitty && options.dryRun
       ? dryRunKittyRemote(realKitty, (line) => log.info(`[dry run] ${line}`))
       : realKitty;
-  const { apps, router, locator, sessions, editors, voice, view } = await createCommandParts(
-    config,
-    desktop,
-    browser,
-    kittyRemote ? { kittyRemote } : {},
-  );
+  const { apps, router, locator, sessions, editors, vscodeBridge, voice, view } =
+    await createCommandParts(config, desktop, browser, kittyRemote ? { kittyRemote } : {});
+  const baseTranscriber: Transcriber = new WhisperServerTranscriber({
+    url: config.whisper.url,
+    language: config.whisper.language,
+    prompt: config.whisper.prompt,
+    beamSize: config.whisper.beam_size,
+    suppressNonSpeech: config.whisper.suppress_non_speech,
+    noSpeechThreshold: config.whisper.no_speech_threshold,
+    timeoutMs: config.whisper.timeout_ms,
+  });
+  const transcriber: Transcriber =
+    Object.keys(config.whisper.replacements).length > 0
+      ? new ReplacingTranscriber(baseTranscriber, config.whisper.replacements)
+      : baseTranscriber;
+  const sttContext = config.whisper.auto_context.enabled
+    ? new DesktopSttContextProvider({
+        basePrompt: config.whisper.prompt,
+        apps,
+        wm: desktop.wm,
+        sessions,
+        vscode: vscodeBridge,
+        voiceTargetNames: config.dictation.targets.map((t) => t.name),
+        maxChars: config.whisper.auto_context.max_chars,
+        maxApps: config.whisper.auto_context.max_apps,
+        maxSessions: config.whisper.auto_context.max_sessions,
+      })
+    : NO_STT_CONTEXT;
   const daemon = new VoxDaemon({
     config,
     desktop,
@@ -428,15 +454,8 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
           maxClips: config.audio.save_clips.max_clips,
         })
       : NO_CLIP_RECORDER,
-    transcriber: new WhisperServerTranscriber({
-      url: config.whisper.url,
-      language: config.whisper.language,
-      prompt: config.whisper.prompt,
-      beamSize: config.whisper.beam_size,
-      suppressNonSpeech: config.whisper.suppress_non_speech,
-      noSpeechThreshold: config.whisper.no_speech_threshold,
-      timeoutMs: config.whisper.timeout_ms,
-    }),
+    transcriber,
+    sttContext,
     notifier: config.ui.notify ? new NotifySendNotifier() : new SilentNotifier(),
     createExecutor: (confirm) =>
       new Executor({

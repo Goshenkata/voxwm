@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SAMPLE_RATE } from "../audio/types.ts";
 import { encodeWav } from "../audio/wav.ts";
-import type { Transcriber } from "./types.ts";
+import type { TranscribeOptions, Transcriber } from "./types.ts";
 
 export interface WhisperServerOptions {
   readonly url: string;
@@ -24,17 +24,23 @@ export class WhisperServerTranscriber implements Transcriber {
     this.#options = options;
   }
 
-  async transcribe(audio: Float32Array, signal?: AbortSignal): Promise<string> {
+  async transcribe(
+    audio: Float32Array,
+    options?: AbortSignal | TranscribeOptions,
+  ): Promise<string> {
+    const signal = options instanceof AbortSignal ? options : options?.signal;
+    const context = options instanceof AbortSignal ? undefined : options?.context;
     const {
       url,
       language,
-      prompt,
+      prompt: defaultPrompt,
       beamSize,
       suppressNonSpeech,
       noSpeechThreshold,
       timeoutMs,
       fetch: fetchImpl = globalThis.fetch,
     } = this.#options;
+    const prompt = context ?? defaultPrompt;
     const form = new FormData();
     form.set(
       "file",

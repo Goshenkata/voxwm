@@ -1,16 +1,28 @@
 # voxwm settings. Copied to ~/.config/voxwm/config.yaml on first run.
 # Restart the daemon after editing: voxwm restart
 
-# Speech to text: a whisper.cpp `whisper-server`.
+# Speech to text: a local HTTP server exposing POST /inference (qwen3-asr-server or whisper-server).
 whisper:
   url: http://127.0.0.1:8178
   language: en
   # Spelling/style context hint (recent-context text, max ~224 tokens — not instructions).
   # Natural sentences with your terms beat a bare word list (8.7% vs 9.9% WER on 144 clips).
   prompt: "Voice commands for my Arch Linux desktop with Sway and i3. I switch workspaces and open kitty, Alacritty, Firefox, Chromium, VS Code, Neovim and Spotify. I run sudo pacman -Syu, yay, systemctl, git commit, npm test and nvidia-smi, and I talk about Ollama, Gemma, Qwen, Whisper, Claude Code, Antigravity, Opus 5.5, ydotool, wtype, Waybar, GitHub, TypeScript and YouTube."
-  # beam_size: 5              # unset = greedy (faster, better on noisy audio; 5 helps clean speech)
-  suppress_non_speech: false  # true sends suppress_nst=true to suppress non-speech tokens
-  # no_speech_threshold: 0.6  # optional no_speech_thold (0..1) for treating a segment as silence
+  # Auto-append installed apps, open windows, active agent sessions, and open VS Code files.
+  auto_context:
+    enabled: true
+    max_chars: 600
+    max_apps: 25
+    max_sessions: 8
+  # Case-insensitive phrase fixes applied right after transcription for recurring mishearings.
+  replacements:
+    "code code": "Claude Code"
+    "quad code": "Claude Code"
+    "opencodecode": "Open Claude Code"
+    "anti-gravity": "Antigravity"
+  # beam_size: 5              # whisper-server only: unset = greedy; 5 helps clean speech
+  suppress_non_speech: false  # whisper-server only: true sends suppress_nst=true
+  # no_speech_threshold: 0.6  # whisper-server only: optional no_speech_thold (0..1)
   timeout_ms: 15000
 
 # Ollama, used by the planner and for finding things on screen.

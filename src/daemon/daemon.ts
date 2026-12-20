@@ -26,6 +26,7 @@ import type { Request } from "../ipc/protocol.ts";
 import type { ControlTarget } from "../ipc/server.ts";
 import type { SessionServices } from "../sessions/types.ts";
 import type { Phase, Status } from "../status/status.ts";
+import { NO_STT_CONTEXT, type SttContextProvider } from "../stt/context.ts";
 import type { Transcriber } from "../stt/types.ts";
 import type { Notifier } from "../ui/notifier.ts";
 import { Handoff } from "./handoff.ts";
@@ -52,6 +53,7 @@ export interface DaemonDeps {
   readonly audio: AudioSource;
   readonly vad: VoiceDetector;
   readonly transcriber: Transcriber;
+  readonly sttContext?: SttContextProvider;
   readonly clips?: ClipRecorder;
   readonly router: IntentRouter;
   /** Chat windows with their own voice input, which voxwm starts and stops instead of acting. */
@@ -307,7 +309,10 @@ export class VoxDaemon implements ControlTarget {
     let raw: string;
     const started = performance.now();
     try {
-      raw = await this.#deps.transcriber.transcribe(audio);
+      const context = await (this.#deps.sttContext ?? NO_STT_CONTEXT)
+        .build()
+        .catch(() => undefined);
+      raw = await this.#deps.transcriber.transcribe(audio, context ? { context } : undefined);
     } catch (error) {
       const errorText = errorMessage(error);
       log.warn({ error: errorText, audioMs }, "transcription failed");
