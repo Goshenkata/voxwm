@@ -162,9 +162,10 @@ export const ConfigSchema = z.object({
       max_ms: Millis.default(120_000),
       targets: z.array(VoiceTargetSetting).default([
         {
+          // Tap mode with a modifier combo starts recording on the first press (no warm-up).
           name: "Claude Code",
           terminal_programs: ["claude"],
-          hold: "space",
+          toggle: "alt+k",
           after: [],
           cancel: ["Escape"],
         },

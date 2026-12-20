@@ -96,9 +96,14 @@ Workspace 9 (current):
   closing the terminal. Needs kitty's remote control, see [kitty setup](#kitty-setup).
 
 - **Chat windows with their own voice input (Claude Code):** voxwm doesn't type or act on what
-  you say there. When you start talking it holds Claude Code's push-to-talk key (Space), and lets
-  go when you stop (after a 1.2 s pause), so Claude records and transcribes it itself. With
-  `"voice": {"autoSubmit": true}` in `~/.claude/settings.json` Claude sends it. Start with the
+  you say there. When you start talking it presses Claude Code's push-to-talk key, and presses it
+  again when you stop (after a 1.2 s pause), so Claude records and transcribes it itself. That
+  needs Claude Code in tap mode with a combo key, which starts recording on the first press
+  (hold mode waits for key repeat, 600 ms on Sway, and loses your first words):
+  `"voice": {"enabled": true, "mode": "tap", "autoSubmit": true}` in `~/.claude/settings.json`
+  and `{"bindings": [{"context": "Chat", "bindings": {"meta+k": "voice:pushToTalk"}}]}` in
+  `~/.claude/keybindings.json`; voxwm presses Alt+K. With autoSubmit Claude sends it on the
+  second press (3 words or more). Start with the
   command word to control the desktop instead, "computer, go to workspace 2": voxwm presses
   Escape to throw Claude's recording away and runs the command. "stop listening" works too.
   In Claude Desktop voxwm presses the composer's dictation shortcut, Ctrl+D (the app's

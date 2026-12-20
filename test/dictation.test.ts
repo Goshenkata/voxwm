@@ -140,13 +140,13 @@ describe("quiet targets", () => {
 describe("dictation settings", () => {
   const base = () => parse(readFileSync(EXAMPLE_CONFIG, "utf8")) as Record<string, unknown>;
 
-  it("defaults to Claude Code's hold-space push-to-talk", () => {
+  it("defaults to Claude Code's tap-mode combo and Claude Desktop's Ctrl+D", () => {
     const { dictation } = parseConfig({ ...base(), dictation: undefined });
     expect(dictation.targets).toEqual([
       {
         name: "Claude Code",
         terminal_programs: ["claude"],
-        hold: "space",
+        toggle: "alt+k",
         after: [],
         cancel: ["Escape"],
       },

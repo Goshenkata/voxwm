@@ -83,11 +83,15 @@ dictation:
   pause_ms: 1200            # silence that ends speech in a chat window
   max_ms: 120000
   targets:
-    # Claude Code (voice on, hold mode). Set "voice": {"autoSubmit": true} in
-    # ~/.claude/settings.json to send when the key is let go; otherwise add after: [Return].
+    # Claude Code in tap mode with a combo, which starts recording on the first press:
+    #   ~/.claude/settings.json     "voice": {"enabled": true, "mode": "tap", "autoSubmit": true}
+    #   ~/.claude/keybindings.json  {"bindings": [{"context": "Chat",
+    #                                  "bindings": {"meta+k": "voice:pushToTalk"}}]}
+    # The second press sends it (3 words or more). In hold mode use hold: space instead, which
+    # waits for the key to repeat (Sway: 600 ms) and so misses your first words.
     - name: Claude Code
       terminal_programs: [claude]   # found through the kitty integration
-      hold: space                   # held down while you speak
+      toggle: alt+k                 # Claude Code reads it as meta+k
       cancel: [Escape]
     # Claude Desktop: the composer's dictation shortcut (Ctrl+D on Linux and Windows, Cmd+D on
     # macOS; Settings > General > Voice shortcut). Leave out toggle to have voxwm only stay quiet.
