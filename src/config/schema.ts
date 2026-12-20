@@ -52,6 +52,10 @@ const VoiceTargetSetting = z
     after_delay_ms: z.number().int().min(0).optional(),
     /** Pressed to throw the recording away when it was a command for voxwm. */
     cancel: z.array(Combo).default(["Escape"]),
+    /** For toggle triggers: stop recording first, then press `cancel` keys. */
+    cancel_after_stop: z.boolean().optional(),
+    /** Optional wait (ms) between stopping recording and pressing `cancel` keys. */
+    cancel_delay_ms: z.number().int().min(0).optional(),
   })
   .strict()
   .refine((t) => !(t.hold && t.toggle), "set hold or toggle, not both")
@@ -264,13 +268,16 @@ export const ConfigSchema = z.object({
           cancel: ["Escape"],
         },
         // Antigravity Desktop: Ctrl+M toggles streaming dictation; Return awaits finalization and sends.
-        // Escape only blurs the composer without stopping recording, so Ctrl+M cancels.
+        // Escape doesn't cancel or revert dictation, so stop with Ctrl+M, wait for finalization,
+        // and clear the composer box with Ctrl+A + BackSpace.
         {
           name: "Antigravity",
           apps: ["antigravity-app", "antigravity"],
           toggle: "ctrl+m",
           after: ["Return"],
-          cancel: ["ctrl+m"],
+          cancel_after_stop: true,
+          cancel_delay_ms: 600,
+          cancel: ["ctrl+a", "BackSpace"],
         },
       ]),
     })

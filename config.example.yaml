@@ -148,12 +148,15 @@ dictation:
       after_delay_ms: 1000
       cancel: [Escape]
     # Antigravity Desktop: Ctrl+M toggles streaming dictation (use `hold: ctrl+m` if your account
-    # uses hold-to-record fallback); Return awaits finalization and sends; Ctrl+M stops on cancel.
+    # uses hold-to-record fallback); Return awaits finalization and sends. On cancel, stop with
+    # Ctrl+M first, wait for finalization, then clear the composer box.
     - name: Antigravity
       apps: [antigravity-app, antigravity]
       toggle: ctrl+m
       after: [Return]
-      cancel: [ctrl+m]
+      cancel_after_stop: true
+      cancel_delay_ms: 600
+      cancel: [ctrl+a, BackSpace]
 
 safety:
   confirm: risky          # risky | never

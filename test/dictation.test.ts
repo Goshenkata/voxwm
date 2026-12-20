@@ -139,6 +139,30 @@ describe("hand-off", () => {
     expect(calls).toEqual(["key: ctrl+shift+d", "key: Escape"]);
   });
 
+  it("stops a toggle first and waits cancelDelayMs before pressing cancel keys when cancelAfterStop is set", async () => {
+    const { desktop, calls } = fakeDesktop();
+    const handoff = new Handoff(
+      {
+        ...claudeDesktop,
+        cancelAfterStop: true,
+        cancelDelayMs: 600,
+        cancel: [key("ctrl+a"), key("BackSpace")],
+      },
+      desktop.keyboard,
+      async (ms) => {
+        calls.push(`wait: ${ms}`);
+      },
+    );
+    await handoff.start();
+    await handoff.cancel();
+    expect(calls).toEqual([
+      "key: ctrl+shift+d",
+      "key: ctrl+shift+d",
+      "wait: 600",
+      "key: ctrl+a BackSpace",
+    ]);
+  });
+
   it("abandons a noise by stopping, without the cancel keys", async () => {
     const toggle = fakeDesktop();
     const a = new Handoff(claudeDesktop, toggle.desktop.keyboard);
@@ -223,7 +247,9 @@ describe("dictation settings", () => {
         apps: ["antigravity-app", "antigravity"],
         toggle: "ctrl+m",
         after: ["Return"],
-        cancel: ["ctrl+m"],
+        cancel_after_stop: true,
+        cancel_delay_ms: 600,
+        cancel: ["ctrl+a", "BackSpace"],
       },
     ]);
   });

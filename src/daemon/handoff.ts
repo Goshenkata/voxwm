@@ -59,11 +59,16 @@ export class Handoff {
     return this.#end(async () => {
       const { trigger } = this.target;
       if (!trigger) return;
-      // A held key is let go first; a toggle is cancelled while still recording.
-      if ("hold" in trigger) {
+      // A held key is let go first; a toggle is cancelled while still recording unless the app
+      // requires stopping first before clearing (`cancelAfterStop`).
+      if ("hold" in trigger || this.target.cancelAfterStop) {
         if (!(await this.#stop())) return;
       } else if (!(await this.#settle())) return;
-      if (this.target.cancel.length) await this.#keyboard.press(this.target.cancel);
+      if (this.target.cancel.length) {
+        if (this.target.cancelDelayMs && this.target.cancelDelayMs > 0)
+          await this.#sleep(this.target.cancelDelayMs);
+        await this.#keyboard.press(this.target.cancel);
+      }
     });
   }
 
