@@ -116,6 +116,27 @@ export const SwitchSession = z
   })
   .describe("Switch to an open agent session or conversation by its title or folder.");
 
+export const OpenFile = z
+  .object({
+    action: z.literal("open_file"),
+    file: z.string().min(1).max(120).describe("file name or part of its path, e.g. rounds.ts"),
+    line: z.number().int().min(1).max(1_000_000).optional(),
+  })
+  .describe(
+    "In VS Code: open a file of the workspace by name (or switch to it if open), optionally at a line.",
+  );
+
+export const GoToLine = z
+  .object({ action: z.literal("go_to_line"), line: z.number().int().min(1).max(1_000_000) })
+  .describe("In VS Code: jump to a line of the current editor.");
+
+export const GoToSymbol = z
+  .object({
+    action: z.literal("go_to_symbol"),
+    symbol: z.string().min(1).max(80).describe("a function, class or variable name"),
+  })
+  .describe("In VS Code: jump to a function, class or other symbol of the workspace by name.");
+
 export const OpenUrl = z
   .object({
     action: z.literal("open_url"),
@@ -291,6 +312,9 @@ export const StepSchema = z.discriminatedUnion("action", [
   SwitchTab,
   CloseTab,
   SwitchSession,
+  OpenFile,
+  GoToLine,
+  GoToSymbol,
   OpenUrl,
   WebSearch,
   History,

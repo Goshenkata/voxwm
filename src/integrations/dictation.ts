@@ -65,10 +65,17 @@ export class VoiceTargets implements WindowIntegration {
   readonly id = "dictation";
   readonly #rules: readonly VoiceTargetRule[];
   readonly #terminals: readonly TerminalInspector[];
+  /** Integrations that know their own windows' dictation (VS Code's chat panel). */
+  readonly #others: readonly WindowIntegration[];
 
-  constructor(rules: readonly VoiceTargetRule[], terminals: readonly TerminalInspector[]) {
+  constructor(
+    rules: readonly VoiceTargetRule[],
+    terminals: readonly TerminalInspector[],
+    others: readonly WindowIntegration[] = [],
+  ) {
     this.#rules = rules;
     this.#terminals = terminals;
+    this.#others = others;
   }
 
   async describe(): Promise<Map<number, string[]>> {
@@ -79,6 +86,10 @@ export class VoiceTargets implements WindowIntegration {
     const app = window.app.toLowerCase();
     const byApp = this.#rules.find((r) => r.apps?.some((a) => a.toLowerCase() === app));
     if (byApp) return byApp;
+    for (const other of this.#others) {
+      const target = await other.voiceTarget?.(window, signal).catch(() => undefined);
+      if (target) return target;
+    }
     const programRules = this.#rules.filter((r) => r.terminalPrograms?.length);
     if (programRules.length === 0) return undefined;
     for (const terminal of this.#terminals) {

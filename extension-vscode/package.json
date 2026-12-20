@@ -1,0 +1,16 @@
+{
+  "name": "voxwm-vscode",
+  "displayName": "voxwm companion",
+  "description": "Lets the voxwm voice daemon list open editors and open files in this window, over a private Unix socket.",
+  "publisher": "voxwm",
+  "version": "0.1.0",
+  "license": "MIT",
+  "engines": { "vscode": "^1.80.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "extensionKind": ["ui", "workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true },
+    "virtualWorkspaces": false
+  }
+}

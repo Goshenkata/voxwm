@@ -15,6 +15,7 @@ import type { BrowserServices } from "../browser/types.ts";
 import { CancelledError, errorMessage } from "../core/types.ts";
 import type { Desktop } from "../desktop/types.ts";
 import type { DesktopView } from "../integrations/view.ts";
+import type { EditorServices } from "../integrations/vscode.ts";
 import { type IntentRouter, lazySnapshot } from "../intent/router.ts";
 import type { Utterance } from "../intent/types.ts";
 import { NO_SESSIONS } from "../sessions/registry.ts";
@@ -25,6 +26,7 @@ export interface RoundDeps {
   readonly apps: AppCatalog;
   readonly browser: BrowserServices;
   readonly sessions?: SessionServices;
+  readonly editors?: EditorServices;
   readonly router: IntentRouter;
   readonly executor: Pick<Executor, "execute" | "describe">;
   /** Looks at the desktop before each later round; without it the planner looks itself. */
@@ -160,7 +162,7 @@ export async function runRounds(
   signal: AbortSignal,
   options: RoundOptions = {},
 ): Promise<LoopResult> {
-  const { desktop, apps, browser, sessions = NO_SESSIONS, router, executor } = deps;
+  const { desktop, apps, browser, sessions = NO_SESSIONS, editors, router, executor } = deps;
   const onPlan = options.onPlan ?? (() => {});
   // A fixed command runs once, as it always did: its failures and cancels are the caller's. One
   // that only starts a request (continues) goes on like a planner's.
@@ -212,6 +214,7 @@ export async function runRounds(
           apps,
           browser,
           sessions,
+          ...(editors ? { editors } : {}),
           signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.ceil(left)))]),
           history: historyLines(rounds, limits.historyRounds),
           ...(remaining ? { remaining } : {}),

@@ -91,7 +91,7 @@ const EXAMPLES = `Examples:
 
 export function systemPrompt(windowManager: string): string {
   return `You turn voice commands into steps on a Linux desktop running the ${windowManager} tiling window manager.
-You are given the system and every workspace with its windows (position, focus, layout). Under a window: "tab N:" lines are its browser tabs, numbered lines like [12] button "Play" or [14] textbox "Search" = "jazz" the interactive items on the focused page (= shows a field's value), a "media:" line whether its video or audio is playing, "$" lines a terminal's recent commands and output, "<app> session:" / "<app> conversation:" lines its open agent sessions.
+You are given the system and every workspace with its windows (position, focus, layout). Under a window: "tab N:" lines are its browser tabs, numbered lines like [12] button "Play" or [14] textbox "Search" = "jazz" the interactive items on the focused page (= shows a field's value), a "media:" line whether its video or audio is playing, "$" lines a terminal's recent commands and output, "<app> session:" / "<app> conversation:" lines its open agent sessions, "folder:" / "editor:" lines a VS Code window's folder and open files.
 Reply with JSON: {"check": "...", "steps": [...], "finish": {"success": true, "reason": "..."}}. Actions:
 ${describeActions()}
 
@@ -103,6 +103,7 @@ Rules:
 - Only launch apps from the installed list.
 - In a browser, use switch_tab for open tabs, open_url for addresses and web_search for searches. Act on a numbered page item by its number: click with "ref", type with "ref" (replaces the field's text; "submit": true presses Enter), select with "ref" and "option", scroll with "ref", key with "ref" (focus it first). Numbers are only valid for the view you were given; never invent one. Without a number, click's "target" is the quoted name of an item, copied exactly.
 - Use switch_session to switch to an open agent session or conversation, using words from its session line (and optional "app" to narrow by provider when several apps have sessions).
+- In VS Code use open_file (a file name from an "editor:" line or the workspace; it switches to the file when open), go_to_line and go_to_symbol.
 - "workspace N" always means focus_workspace N, even when that workspace is empty or not listed; workspace_step is only for "next", "previous" and "last".
 - Steps run in order; each acts on the window focused after the step before. launch focuses the new window, so typing right after it goes there; never add focus_window after a launch, and finish once the launch was all that was asked.
 - To run a shell command, open or focus the terminal, then type the command with "submit": true. Use this system's own commands (see System). Terminal programs (vim, nvim, htop, the text editor) are run this way too, never launched as apps.

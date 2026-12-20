@@ -23,6 +23,7 @@ import {
 import { CancelledError } from "../core/types.ts";
 import type { Desktop, WindowInfo } from "../desktop/types.ts";
 import { onWindow, wmCommands } from "../desktop/wm-commands.ts";
+import type { EditorServices } from "../integrations/vscode.ts";
 import { describeWindows } from "../intent/describe.ts";
 import type { DesktopSnapshot } from "../intent/types.ts";
 import { findAppWindow } from "../intent/windows.ts";
@@ -46,6 +47,7 @@ export interface ActionContext {
   readonly locator: ElementLocator;
   readonly browser: BrowserServices;
   readonly sessions: SessionServices;
+  readonly editors: EditorServices;
   readonly signal: AbortSignal;
   snapshot(): Promise<DesktopSnapshot>;
   /** Asks the user if this step needs confirmation; throws CancelledError when declined. */
@@ -413,6 +415,33 @@ export const actionHandlers: ActionHandlers = {
         { query: s.session, app: s.app },
         { desktop: c.desktop, windows, signal: c.signal, notify: c.notify },
       );
+    },
+  },
+
+  open_file: {
+    describe: (s) => `open ${s.file}${s.line ? ` at line ${s.line}` : ""}`,
+    risk: safe,
+    run: async (s, c) => {
+      const { windows, focused } = await c.snapshot();
+      await c.editors.openFile(s.file, s.line, { windows, focused, signal: c.signal });
+    },
+  },
+
+  go_to_line: {
+    describe: (s) => `go to line ${s.line}`,
+    risk: safe,
+    run: async (s, c) => {
+      const { windows, focused } = await c.snapshot();
+      await c.editors.goToLine(s.line, { windows, focused, signal: c.signal });
+    },
+  },
+
+  go_to_symbol: {
+    describe: (s) => `go to symbol ${s.symbol}`,
+    risk: safe,
+    run: async (s, c) => {
+      const { windows, focused } = await c.snapshot();
+      await c.editors.goToSymbol(s.symbol, { windows, focused, signal: c.signal });
     },
   },
 
