@@ -5,14 +5,14 @@
 whisper:
   url: http://127.0.0.1:8178
   language: en
-  # Spelling/style context hint (recent-context text, max ~224 tokens — not instructions).
-  # Natural sentences with your terms beat a bare word list (8.7% vs 9.9% WER on 144 clips).
-  prompt: "Voice commands for my Arch Linux desktop with Sway and i3. I switch workspaces and open kitty, Alacritty, Firefox, Chromium, VS Code, Neovim and Spotify. I run sudo pacman -Syu, yay, systemctl, git commit, npm test and nvidia-smi, and I talk about Ollama, Gemma, Qwen, Whisper, Claude Code, Antigravity, Opus 5.5, ydotool, wtype, Waybar, GitHub, TypeScript and YouTube."
-  # Auto-append installed apps, open windows, active agent sessions, and open VS Code files.
+  # Concise vocabulary/glossary hint (keep as comma-separated terms — narrative sentences can cause
+  # LLM-based ASR models like Qwen3-ASR to autocomplete the prompt).
+  prompt: "Sway, workspace, Firefox, Chromium, VS Code, kitty, Alacritty, Neovim, Ranger, Spotify, YouTube, Waybar, Claude Code, Antigravity, Ollama, Gemma, Qwen, pacman, yay, systemctl, ydotool, wtype, nvidia-smi, GitHub, TypeScript"
+  # Auto-append live open windows, active agent sessions, open VS Code files, and top apps.
   auto_context:
     enabled: true
-    max_chars: 600
-    max_apps: 25
+    max_chars: 320
+    max_apps: 8
     max_sessions: 8
   # Case-insensitive phrase fixes applied right after transcription for recurring mishearings.
   replacements:

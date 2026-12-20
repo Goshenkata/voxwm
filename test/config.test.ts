@@ -27,7 +27,7 @@ describe("settings", () => {
     expect(config.whisper.suppress_non_speech).toBe(false);
     expect(config.whisper.no_speech_threshold).toBeUndefined();
     expect(config.whisper.auto_context.enabled).toBe(true);
-    expect(config.whisper.auto_context.max_chars).toBe(600);
+    expect(config.whisper.auto_context.max_chars).toBe(320);
     expect(config.whisper.replacements["code code"]).toBe("Claude Code");
     expect(config.vad.min_silence_ms).toBe(900);
     expect(config.audio.save_clips.enabled).toBe(false);

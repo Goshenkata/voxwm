@@ -88,7 +88,7 @@ describe("DesktopSttContextProvider", () => {
     const result = await ctx.build();
     expect(result).toBeDefined();
     expect(result?.length).toBeLessThanOrEqual(300);
-    expect(result).toContain("Voice commands for Sway.");
+    expect(result).toContain("Voice commands for Sway");
     expect(result).toContain("Claude Code");
     expect(result).toContain("Antigravity");
     expect(result).toContain("VS Code");
@@ -116,7 +116,7 @@ describe("DesktopSttContextProvider", () => {
     });
 
     const result = await ctx.build();
-    expect(result).toBe("Base prompt. Apps and sessions: Firefox, Kitty.");
+    expect(result).toBe("Base prompt, Firefox, Kitty");
   });
 });
 
@@ -128,6 +128,7 @@ describe("ReplacingTranscriber", () => {
       "anti-gravity": "Antigravity",
     };
     expect(applyTranscriptReplacements("Open code code.", replacements)).toBe("Open Claude Code.");
+    expect(applyTranscriptReplacements("Open Code, Code.", replacements)).toBe("Open Claude Code.");
     expect(
       applyTranscriptReplacements(
         "Switch to Code Code session about voice dictation.",

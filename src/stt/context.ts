@@ -160,8 +160,9 @@ export class DesktopSttContextProvider implements SttContextProvider {
 
     if (terms.length === 0) return base || undefined;
 
-    const prefix = base ? `${base} Apps and sessions: ` : "Apps and sessions: ";
-    const budget = maxChars - prefix.length - 1;
+    const cleanBase = base.replace(/[.,;:\s]+$/, "");
+    const prefix = cleanBase ? `${cleanBase}, ` : "";
+    const budget = maxChars - prefix.length;
     if (budget <= 0) return base.slice(0, maxChars) || undefined;
 
     const fitted: string[] = [];
@@ -174,6 +175,6 @@ export class DesktopSttContextProvider implements SttContextProvider {
     }
 
     if (fitted.length === 0) return base || undefined;
-    return `${prefix}${fitted.join(", ")}.`;
+    return `${prefix}${fitted.join(", ")}`;
   }
 }

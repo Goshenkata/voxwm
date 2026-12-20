@@ -114,8 +114,8 @@ export const ConfigSchema = z.object({
       auto_context: z
         .object({
           enabled: z.boolean().default(true),
-          max_chars: z.number().int().min(100).max(2000).default(600),
-          max_apps: z.number().int().min(0).max(100).default(25),
+          max_chars: z.number().int().min(100).max(2000).default(320),
+          max_apps: z.number().int().min(0).max(100).default(8),
           max_sessions: z.number().int().min(0).max(30).default(8),
         })
         .strict()

@@ -18,12 +18,12 @@ function compileRules(replacements: Readonly<Record<string, string>>): CompiledR
     .filter(([from]) => from.trim().length > 0)
     .sort(([a], [b]) => b.length - a.length)
     .map(([from, replacement]) => {
-      // Allow flexible whitespace/hyphens between words in multi-word patterns.
+      // Allow flexible whitespace, hyphens, or commas between words in multi-word patterns.
       const tokens = from
         .trim()
         .split(/[\s-]+/)
         .map(escapeRegex);
-      const body = tokens.join("[\\s-]+");
+      const body = tokens.join("[\\s,-]+");
       const startWord = /^\w/.test(from.trim()) ? "\\b" : "";
       const endWord = /\w$/.test(from.trim()) ? "\\b" : "";
       return {
