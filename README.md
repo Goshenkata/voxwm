@@ -118,8 +118,9 @@ window what its **integration** knows:
 Workspace 9 (current):
   firefox "Adele - YouTube — Mozilla Firefox" (right, focused)
       tab 1: Adele - YouTube (youtube.com) [current]
-      page: link "Adele - Someone Like You (Official Music Video) 4 minutes, 4"
-      page: button "Search"
+      [1] textbox "Search" = "adele"
+      [2] button "Search"
+      [3] link "Adele - Someone Like You (Official Music Video) 4 minutes, 4"
   kitty "~" (left)
 ```
 
@@ -127,7 +128,13 @@ Workspace 9 (current):
   Resize by voice: "make this bigger", "make firefox smaller", "make it wider by 20 percent",
   "make the terminal 30 percent wide", "make this take up 70 percent of the screen" (instant),
   or "give the browser most of the screen" (AI).
-- **Browser:** each window's tabs (12 at most), and the focused page's buttons and links (40).
+- **Browser:** each window's tabs (12 at most), and the focused page's buttons, links and fields
+  (40), numbered for the one view: `[3] link "…"`, `[1] textbox "Search" = "adele"` (a field's
+  value is shown, never a password's). The on-screen ones come first, top to bottom. The planner
+  acts on them by number (`click`, `type`, `key`, `scroll` with a `ref`, and `select`), which
+  works in Chromium (CDP) and Firefox (the extension). A number only lasts until the next view; a
+  stale one fails with a clear error and the planner looks again. Naming an item by its text still
+  works too. The Firefox extension needs `voxwm browser install` again after this update.
 - **kitty:** the working directory, the running command, or at the prompt the last command, its
   exit code and the last 10 lines of its output (3 for terminals not in front). Full-screen
   programs (vim, htop) show only their name. So "that folder doesn't exist, list /etc instead" or

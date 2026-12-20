@@ -65,7 +65,7 @@ browser:
 integrations:
   browser:
     tabs_per_window: 12
-    page_items: 40          # buttons and links of the focused page
+    page_items: 40          # numbered buttons, links and fields of the focused page
   kitty:
     # kitty.conf needs:  allow_remote_control socket-only
     #                    listen_on unix:${XDG_RUNTIME_DIR}/kitty
