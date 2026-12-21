@@ -245,13 +245,14 @@ macros:
 # checks the result in rounds until the request is done. When it gives up you get a notification
 # with what's left; say "keep going" within resume_ms to try again from there.
 agent:
-  max_rounds: 8           # most look-plan-act rounds per request
-  time_budget_ms: 45000   # give up after this long
+  max_rounds: 6           # most look-plan-act rounds per request
+  time_budget_ms: 30000   # give up after this long
   history_rounds: 4       # rounds of history the planner is shown
   resume_ms: 120000       # how long "keep going" can pick up an unfinished request
   memory_turns: 5         # recent turns kept in short-term memory for vague follow-ups (0: off)
   memory_ttl_ms: 180000   # how long a turn stays in short-term memory (3 min)
-  queue_size: 2           # commands spoken while busy that wait to run next (0: drop while busy)
+  queue_size: 1           # commands spoken while busy that wait to run next (0: drop while busy)
+  queue_ttl_ms: 8000      # drop a queued command if it waited longer than this before its turn
 
 ui:
   notify: true

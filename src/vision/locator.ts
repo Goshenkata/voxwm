@@ -1,7 +1,7 @@
 /** Finds a described element on the focused monitor with a vision model. */
 import { z } from "zod";
 import type { Point, Rect } from "../core/types.ts";
-import type { Desktop } from "../desktop/types.ts";
+import type { Desktop, WindowInfo } from "../desktop/types.ts";
 import type { OllamaClient } from "../llm/ollama.ts";
 
 export interface ElementLocator {
@@ -42,6 +42,36 @@ export interface VisionOptions {
 
 const VISION_CAPTURE = { format: "jpeg", quality: 80 } as const;
 
+const BAR_TARGET =
+  /\b(?:waybar|status ?bar|top ?bar|bottom ?bar|panel|tray|clock|battery|wifi|volume)\b/i;
+
+/**
+ * The usable capture area on the focused monitor: the bounding box of windows on the focused
+ * workspace, clamped inside `output`. Excludes desktop status bars (waybar/i3bar) so vision
+ * never reads voxwm's own status text and clicks its toggle button.
+ */
+export function locateRegion(output: Rect, windows: readonly WindowInfo[], target = ""): Rect {
+  if (target && BAR_TARGET.test(target)) return output;
+  const focused = windows.find((w) => w.focused);
+  const ws = focused?.workspace;
+  const onWorkspace = (ws ? windows.filter((w) => w.workspace === ws) : windows).filter(
+    (w) => w.rect.width > 0 && w.rect.height > 0,
+  );
+  if (onWorkspace.length === 0) return output;
+  const x1 = Math.max(output.x, Math.min(...onWorkspace.map((w) => w.rect.x)));
+  const y1 = Math.max(output.y, Math.min(...onWorkspace.map((w) => w.rect.y)));
+  const x2 = Math.min(
+    output.x + output.width,
+    Math.max(...onWorkspace.map((w) => w.rect.x + w.rect.width)),
+  );
+  const y2 = Math.min(
+    output.y + output.height,
+    Math.max(...onWorkspace.map((w) => w.rect.y + w.rect.height)),
+  );
+  if (x2 - x1 < 50 || y2 - y1 < 50) return output;
+  return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+}
+
 export class DesktopScreenSnapshotter implements ScreenSnapshotter {
   readonly #desktop: Desktop;
 
@@ -50,8 +80,12 @@ export class DesktopScreenSnapshotter implements ScreenSnapshotter {
   }
 
   async capture(signal: AbortSignal): Promise<string> {
-    const output = await this.#desktop.wm.focusedOutput(signal);
-    const image = await this.#desktop.screen.capture(output.rect, signal, VISION_CAPTURE);
+    const [output, windows] = await Promise.all([
+      this.#desktop.wm.focusedOutput(signal),
+      this.#desktop.wm.windows(signal).catch(() => [] as WindowInfo[]),
+    ]);
+    const region = locateRegion(output.rect, windows);
+    const image = await this.#desktop.screen.capture(region, signal, VISION_CAPTURE);
     return image.toString("base64");
   }
 }
@@ -69,8 +103,12 @@ export class OllamaVisionLocator implements ElementLocator {
 
   async locate(target: string, signal: AbortSignal): Promise<Point | undefined> {
     const started = performance.now();
-    const output = await this.#desktop.wm.focusedOutput(signal);
-    const image = await this.#desktop.screen.capture(output.rect, signal, VISION_CAPTURE);
+    const [output, windows] = await Promise.all([
+      this.#desktop.wm.focusedOutput(signal),
+      this.#desktop.wm.windows(signal).catch(() => [] as WindowInfo[]),
+    ]);
+    const region = locateRegion(output.rect, windows, target);
+    const image = await this.#desktop.screen.capture(region, signal, VISION_CAPTURE);
     const answer = await this.#ollama.structured(Located, {
       model: this.#options.model,
       think: this.#options.think,
@@ -86,7 +124,7 @@ export class OllamaVisionLocator implements ElementLocator {
         },
       ],
     });
-    const point = answer.found ? toScreen(output.rect, answer.x, answer.y) : undefined;
+    const point = answer.found ? toScreen(region, answer.x, answer.y) : undefined;
     this.#options.onLocate?.({
       target,
       found: answer.found,

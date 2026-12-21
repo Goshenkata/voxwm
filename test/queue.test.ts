@@ -14,12 +14,12 @@ import type { Intent, ResolveContext, Resolver, Utterance } from "../src/intent/
 import { SilentNotifier } from "../src/ui/notifier.ts";
 import { fakeApps, fakeBrowser, fakeDesktop, fakeSessions } from "./helpers.ts";
 
-async function testConfig(queueSize = 2): Promise<Config> {
+async function testConfig(queueSize = 2, queueTtlMs = 8_000): Promise<Config> {
   const raw = parse(await readFile(EXAMPLE_CONFIG, "utf8")) as Record<string, unknown>;
   const agent = (raw.agent ?? {}) as Record<string, unknown>;
   return parseConfig({
     ...raw,
-    agent: { ...agent, queue_size: queueSize },
+    agent: { ...agent, queue_size: queueSize, queue_ttl_ms: queueTtlMs },
     safety: { confirm: "never" },
     ui: { notify: false },
   });
@@ -234,5 +234,29 @@ describe("daemon command queue", () => {
     await daemon.shutdown();
     expect(await p1).toBe("cancelled");
     expect(await p2).toBe("cancelled");
+  });
+
+  it("drops stale queued commands that wait longer than queue_ttl_ms", async () => {
+    const config = await testConfig(1, 30);
+    const desktop = fakeDesktop([]);
+    const gate = deferred<void>();
+    const resolver: Resolver = {
+      name: "planner",
+      async resolve(): Promise<Intent> {
+        await gate.promise;
+        return { kind: "ignore", reason: "slow" };
+      },
+    };
+
+    const daemon = createTestDaemon(config, resolver, desktop);
+    const p1 = daemon.handle({ cmd: "run", text: "slow task" });
+    await Promise.resolve();
+    const p2 = daemon.handle({ cmd: "run", text: "go to workspace 4" });
+
+    await new Promise((r) => setTimeout(r, 50));
+    gate.resolve();
+    await p1;
+    expect(await p2).toBe("expired");
+    expect(desktop.calls).toEqual([]);
   });
 });

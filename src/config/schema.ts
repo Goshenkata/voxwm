@@ -424,9 +424,9 @@ export const ConfigSchema = z.object({
   agent: z
     .object({
       /** Most planner rounds for one request (each: look, plan, act). */
-      max_rounds: z.number().int().min(1).max(30).default(8),
+      max_rounds: z.number().int().min(1).max(30).default(6),
       /** Most time one request may take before voxwm gives up and says what's left. */
-      time_budget_ms: Millis.default(45_000),
+      time_budget_ms: Millis.default(30_000),
       /** Rounds of history (steps, checks, failures) the planner is shown. */
       history_rounds: z.number().int().min(1).max(10).default(4),
       /** How long an unfinished request is kept for "keep going". */
@@ -436,7 +436,9 @@ export const ConfigSchema = z.object({
       /** How long each recent turn stays in short-term memory. */
       memory_ttl_ms: Millis.default(180_000),
       /** Commands spoken while busy that wait to run next in FIFO order (0 disables queueing). */
-      queue_size: z.number().int().min(0).max(10).default(2),
+      queue_size: z.number().int().min(0).max(10).default(1),
+      /** Drop a queued command if it waited longer than this before its turn (avoids stale actions). */
+      queue_ttl_ms: Millis.default(8_000),
     })
     .strict()
     .prefault({}),

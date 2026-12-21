@@ -50,7 +50,7 @@ export interface LoopLimits {
   readonly historyRounds: number;
 }
 
-export const DEFAULT_LIMITS: LoopLimits = { maxRounds: 8, timeBudgetMs: 45_000, historyRounds: 4 };
+export const DEFAULT_LIMITS: LoopLimits = { maxRounds: 6, timeBudgetMs: 30_000, historyRounds: 4 };
 
 /** Failed rounds in a row before giving up. */
 export const MAX_FAILED_ROUNDS = 2;
@@ -126,6 +126,13 @@ export interface RoundOptions {
 }
 
 /** Whether a finish after these steps needs one more look to be believed. */
+/** Strips ticking playback clocks ("media: playing 0:12 / 0:23" → "media: playing") so no-progress detection still catches loops while a video plays. */
+export function progressView(view: string): string {
+  return view.replace(/(media:\s+\w+)\s+\d+:\d+(?::\d+)?(?:\s*\/\s*\d+:\d+(?::\d+)?)?/g, "$1");
+}
+
+/** Steps that legitimately repeat identically across rounds (scrolling further, pressing a key again). */
+const REPEATABLE_ACTIONS: ReadonlySet<ActionName> = new Set(["scroll", "key"]);
 /** The numbered page lines of a view ('[12] button "Play"'), as the page control lists them. */
 export function viewElements(view: string): string[] {
   return view
@@ -200,6 +207,8 @@ export async function runRounds(
   const plans: Plan[] = [];
   /** View and steps of rounds that ran without failing: the same pair again is no progress. */
   const seen = new Set<string>();
+  /** Non-empty steps from the previous successful round, to catch identical retries even when the view ticks. */
+  let lastStepsKey: string | undefined;
   let remaining = options.resume?.remaining;
   let failures = 0;
   let verify = false;
@@ -252,8 +261,16 @@ export async function runRounds(
         if (intent.kind !== "plan") return result("gave_up", "the planner had nothing to do");
         plan = intent.plan;
         if (view !== undefined) planElements = viewElements(view);
+        const stepsJson = JSON.stringify(plan.steps);
+        if (
+          plan.steps.length > 0 &&
+          stepsJson === lastStepsKey &&
+          plan.steps.some((s) => !REPEATABLE_ACTIONS.has(s.action))
+        ) {
+          return result("gave_up", "no progress: repeated the same steps");
+        }
         if (view !== undefined) {
-          key = `${view}${screenImage ? "\n[screen]" : ""}\n${JSON.stringify(plan.steps)}`;
+          key = `${progressView(view)}${screenImage ? "\n[screen]" : ""}\n${stepsJson}`;
           if (seen.has(key))
             return result("gave_up", "no progress: the same steps on the same screen");
         }
@@ -299,11 +316,13 @@ export async function runRounds(
 
       if (error) {
         if (++failures >= MAX_FAILED_ROUNDS) return result("gave_up", `failed again: ${error}`);
+        lastStepsKey = undefined;
         verify = false;
         wantScreen = true;
       } else {
         failures = 0;
         if (key) seen.add(key);
+        lastStepsKey = current.steps.length > 0 ? JSON.stringify(current.steps) : undefined;
         if (finish && !finish.success) return result("failed", finish.reason);
         if (finish && !willLook) return result("done", finish.reason);
         if (askedToLook) wantScreen = true;
