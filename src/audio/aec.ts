@@ -112,6 +112,8 @@ function echoCancelModuleBlock(source: string): string {
       source.props = {
         node.name = "${source}"
         node.description = "voxwm Echo-Cancelled Microphone"
+        priority.session = 0
+        priority.driver = 0
       }
       sink.props = {
         node.name = "voxwm_echo_cancel_monitor"
