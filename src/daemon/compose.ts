@@ -342,7 +342,9 @@ export async function createCommandParts(
     ? (signal: AbortSignal) => screenSnapshotter.capture(signal)
     : undefined;
   const resolvers: Resolver[] = [
-    new RuleResolver([...macroRules(config.macros), ...BUILTIN_RULES]),
+    new RuleResolver([...macroRules(config.macros), ...BUILTIN_RULES], {
+      sites: config.browser.sites,
+    }),
   ];
   if (config.planner.enabled) {
     resolvers.push(
@@ -515,7 +517,9 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
       : NO_CLIP_RECORDER,
     transcriber,
     sttContext,
-    notifier: config.ui.notify ? new NotifySendNotifier() : new SilentNotifier(),
+    notifier: config.ui.notify
+      ? new NotifySendNotifier(config.ui.notify_timeout_ms)
+      : new SilentNotifier(),
     createExecutor: (confirm) =>
       new Executor({
         desktop,
@@ -528,7 +532,8 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
         policy: config.safety,
         confirm,
         // Asked-for information ("what's open") is shown even with ui.notify off.
-        notify: (title, body) => new NotifySendNotifier().notify(title, body, "low"),
+        notify: (title, body) =>
+          new NotifySendNotifier(config.ui.notify_timeout_ms).notify(title, body, "low"),
       }),
   });
   return { daemon, log, desktop, closeLog };

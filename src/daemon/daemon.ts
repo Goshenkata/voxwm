@@ -623,7 +623,13 @@ export class VoxDaemon implements ControlTarget {
       signal.addEventListener("abort", onAbort, { once: true });
       this.#confirmation = { answer: finish };
       this.#setStatus("confirming", question);
-      if (config.ui.notify) notifier.notify("voxwm", `${question}\nSay yes or no.`, "critical");
+      if (config.ui.notify)
+        notifier.notify(
+          "voxwm",
+          `${question}\nSay yes or no.`,
+          "critical",
+          config.safety.confirm_timeout_ms,
+        );
     });
   }
 
