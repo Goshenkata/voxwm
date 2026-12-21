@@ -292,6 +292,45 @@ describe("apps by role", () => {
     expect(await stepsIn("close the terminal")).toEqual([
       { action: "window", op: "close", window: "kitty" },
     ]));
+
+  it("preserves spatial, other, and workspace qualifiers for multi-window commands", async () => {
+    const twoFirefoxes = [
+      windowInfo({
+        id: 10,
+        app: "firefox",
+        title: "YouTube",
+        workspace: "1",
+        focused: false,
+        rect: { x: 0, y: 0, width: 960, height: 1200 },
+      }),
+      windowInfo({
+        id: 11,
+        app: "firefox",
+        title: "GitHub",
+        workspace: "1",
+        focused: true,
+        rect: { x: 960, y: 0, width: 960, height: 1200 },
+      }),
+      windowInfo({ id: 20, app: "kitty", title: "zsh", workspace: "1", focused: false }),
+      windowInfo({ id: 21, app: "kitty", title: "zsh", workspace: "2", focused: false }),
+    ];
+    const resolve = async (raw: string) => {
+      const intent = await resolver.resolve(toUtterance(raw), resolveContext(twoFirefoxes));
+      return intent?.kind === "plan" ? intent.plan.steps : undefined;
+    };
+    expect(await resolve("close the firefox on the left")).toEqual([
+      { action: "window", op: "close", window: "the firefox on the left" },
+    ]);
+    expect(await resolve("close the other firefox")).toEqual([
+      { action: "window", op: "close", window: "the other firefox" },
+    ]);
+    expect(await resolve("focus the firefox on the left")).toEqual([
+      { action: "focus_window", query: "the firefox on the left" },
+    ]);
+    expect(await resolve("close the terminal on workspace 2")).toEqual([
+      { action: "window", op: "close", window: "the terminal on workspace 2" },
+    ]);
+  });
 });
 
 describe("programs inside a terminal", () => {

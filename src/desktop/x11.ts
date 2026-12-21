@@ -2,7 +2,7 @@
 import type { KeyCombo } from "../actions/keys.ts";
 import type { Direction, MouseButton, Point, Rect } from "../core/types.ts";
 import { run } from "../util/process.ts";
-import type { Keyboard, Pointer, ScreenCapture } from "./types.ts";
+import type { CaptureOptions, Keyboard, Pointer, ScreenCapture } from "./types.ts";
 
 const BUTTONS: Readonly<Record<MouseButton, number>> = { left: 1, middle: 2, right: 3 };
 
@@ -60,8 +60,9 @@ export class XdotoolPointer implements Pointer {
 }
 
 export class MaimCapture implements ScreenCapture {
-  async capture(rect: Rect, signal?: AbortSignal): Promise<Buffer> {
+  async capture(rect: Rect, signal?: AbortSignal, options?: CaptureOptions): Promise<Buffer> {
     const geometry = `${rect.width}x${rect.height}+${rect.x}+${rect.y}`;
-    return run("maim", ["--hidecursor", "--format", "png", "--geometry", geometry], opts(signal));
+    const format = options?.format === "jpeg" ? "jpg" : "png";
+    return run("maim", ["--hidecursor", "--format", format, "--geometry", geometry], opts(signal));
   }
 }

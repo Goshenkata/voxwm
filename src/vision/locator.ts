@@ -25,12 +25,22 @@ export function toScreen(rect: Rect, x: number, y: number): Point {
   return { x: rect.x + (x / 1000) * rect.width, y: rect.y + (y / 1000) * rect.height };
 }
 
+export interface LocateEvent {
+  readonly target: string;
+  readonly found: boolean;
+  readonly point?: Point;
+  readonly ms: number;
+}
+
 export interface VisionOptions {
   readonly model: string;
   readonly think?: boolean | undefined;
   readonly contextLength?: number | undefined;
   readonly timeoutMs: number;
+  readonly onLocate?: (event: LocateEvent) => void;
 }
+
+const VISION_CAPTURE = { format: "jpeg", quality: 80 } as const;
 
 export class DesktopScreenSnapshotter implements ScreenSnapshotter {
   readonly #desktop: Desktop;
@@ -41,8 +51,8 @@ export class DesktopScreenSnapshotter implements ScreenSnapshotter {
 
   async capture(signal: AbortSignal): Promise<string> {
     const output = await this.#desktop.wm.focusedOutput(signal);
-    const png = await this.#desktop.screen.capture(output.rect, signal);
-    return png.toString("base64");
+    const image = await this.#desktop.screen.capture(output.rect, signal, VISION_CAPTURE);
+    return image.toString("base64");
   }
 }
 
@@ -58,8 +68,9 @@ export class OllamaVisionLocator implements ElementLocator {
   }
 
   async locate(target: string, signal: AbortSignal): Promise<Point | undefined> {
+    const started = performance.now();
     const output = await this.#desktop.wm.focusedOutput(signal);
-    const png = await this.#desktop.screen.capture(output.rect, signal);
+    const image = await this.#desktop.screen.capture(output.rect, signal, VISION_CAPTURE);
     const answer = await this.#ollama.structured(Located, {
       model: this.#options.model,
       think: this.#options.think,
@@ -71,11 +82,18 @@ export class OllamaVisionLocator implements ElementLocator {
         {
           role: "user",
           content: `Find the center of: ${target}. Reply with JSON {"found": true, "x": ..., "y": ...} using coordinates normalized from 0 to 1000 with the origin at the top left (x horizontal, y vertical), or {"found": false, "x": 0, "y": 0} if it is not visible.`,
-          images: [png.toString("base64")],
+          images: [image.toString("base64")],
         },
       ],
     });
-    return answer.found ? toScreen(output.rect, answer.x, answer.y) : undefined;
+    const point = answer.found ? toScreen(output.rect, answer.x, answer.y) : undefined;
+    this.#options.onLocate?.({
+      target,
+      found: answer.found,
+      ...(point ? { point: { x: Math.round(point.x), y: Math.round(point.y) } } : {}),
+      ms: Math.round(performance.now() - started),
+    });
+    return point;
   }
 }
 

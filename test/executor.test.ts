@@ -425,6 +425,64 @@ describe("Executor", () => {
     expect(other.closed).toEqual([2]);
   });
 
+  it("focuses the target window before typing when type specifies window", async () => {
+    const kitty = windowInfo({ id: 2, app: "kitty", workspace: "2", focused: false });
+    const firefox = windowInfo({ id: 1, app: "firefox", workspace: "1", focused: true });
+    const { desktop, calls } = fakeDesktop([firefox, kitty]);
+    const executor = new Executor({
+      desktop,
+      apps: fakeApps().apps,
+      locator: { locate: async () => undefined },
+      browser: fakeBrowser().browser,
+      handlers: actionHandlers,
+      policy: { ...policy, confirm: "never" },
+      confirm: async () => true,
+      notify: () => {},
+    });
+    await executor.execute(
+      {
+        steps: [{ action: "type", text: "git status", submit: true, window: "kitty" }],
+        origin: "planner",
+        request: "run git status in kitty",
+      },
+      new AbortController().signal,
+    );
+    expect(calls).toEqual(["wm: [con_id=2] focus", "type: git status", "key: Return"]);
+  });
+
+  it("focuses the open browser window when open_url or web_search runs from another app", async () => {
+    const firefox = windowInfo({ id: 10, app: "firefox", workspace: "1", focused: false });
+    const kitty = windowInfo({ id: 20, app: "kitty", workspace: "2", focused: true });
+    const { desktop, calls } = fakeDesktop([firefox, kitty]);
+    const browser = fakeBrowser(undefined, {}, ["firefox"]);
+    const executor = new Executor({
+      desktop,
+      apps: fakeApps().apps,
+      locator: { locate: async () => undefined },
+      browser: browser.browser,
+      handlers: actionHandlers,
+      policy: { ...policy, confirm: "never" },
+      confirm: async () => true,
+      notify: () => {},
+    });
+    await executor.execute(
+      {
+        steps: [
+          { action: "open_url", url: "https://github.com", new_tab: true },
+          { action: "web_search", query: "rust async" },
+        ],
+        origin: "rule",
+        request: "open github and search",
+      },
+      new AbortController().signal,
+    );
+    expect(browser.calls).toEqual([
+      "tab: firefox open https://github.com new",
+      "tab: firefox search rust async",
+    ]);
+    expect(calls).toEqual(["wm: [con_id=10] focus", "wm: [con_id=10] focus"]);
+  });
+
   it("never asks with confirm: never", async () => {
     const { desktop } = fakeDesktop([windowInfo({ app: "kitty", focused: true })]);
     const executor = new Executor({

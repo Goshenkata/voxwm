@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WhisperServerTranscriber } from "../src/stt/whisper-server.ts";
+import { isPromptEcho, WhisperServerTranscriber } from "../src/stt/whisper-server.ts";
 
 describe("WhisperServerTranscriber", () => {
   const sample = new Float32Array(160);
@@ -77,5 +77,26 @@ describe("WhisperServerTranscriber", () => {
 
     await transcriber.transcribe(sample);
     expect(cap.form()?.has("suppress_nst")).toBe(false);
+  });
+
+  it("drops prompt-echo hallucinations while keeping real commands", async () => {
+    const prompt = "Sway, workspace, Firefox, Chromium, VS Code, kitty, Antigravity, Ollama, Gemma";
+    expect(
+      isPromptEcho("Sway, workspace, Firefox, Chromium, VS Code, kitty, Antigravity.", prompt),
+    ).toBe(true);
+    expect(isPromptEcho("Open Firefox.", prompt)).toBe(false);
+    expect(isPromptEcho("Go to workspace two.", prompt)).toBe(false);
+
+    const cap = captureFetch(
+      "Sway, workspace, Firefox, Chromium, VS Code, kitty, Antigravity, Ollama, Gemma.",
+    );
+    const transcriber = new WhisperServerTranscriber({
+      url: "http://127.0.0.1:8178",
+      language: "en",
+      prompt,
+      timeoutMs: 5_000,
+      fetch: cap.fetchImpl,
+    });
+    expect(await transcriber.transcribe(sample)).toBe("");
   });
 });

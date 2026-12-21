@@ -35,6 +35,8 @@ export interface RoundDeps {
   readonly captureScreen?: (signal: AbortSignal) => Promise<string | undefined>;
   /** Page element limit, matching BrowserIntegration so page-change checks compare equal slices. */
   readonly pageItems?: number;
+  /** Recent completed/failed turns (short-term memory), forwarded to the planner on every round. */
+  readonly recentHistory?: readonly string[];
   /** Waits for the page after a round; replaceable in tests. */
   readonly waitForPage?: typeof waitForPageChange;
 }
@@ -148,7 +150,10 @@ export function nameRefs(description: string, elements: readonly string[]): stri
 
 export function needsCheck(steps: readonly Step[], midway: boolean): boolean {
   return steps.some(
-    (s) => UNSEEN_EFFECT.has(s.action) || (midway && UNSEEN_EFFECT_MIDWAY.has(s.action)),
+    (s) =>
+      UNSEEN_EFFECT.has(s.action) ||
+      (s.action === "type" && s.ref !== undefined && s.submit === true) ||
+      (midway && UNSEEN_EFFECT_MIDWAY.has(s.action)),
   );
 }
 
@@ -237,6 +242,7 @@ export async function runRounds(
           ...(editors ? { editors } : {}),
           signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.ceil(left)))]),
           history: historyLines(rounds, limits.historyRounds),
+          ...(deps.recentHistory?.length ? { recentHistory: deps.recentHistory } : {}),
           ...(remaining ? { remaining } : {}),
           ...(view !== undefined ? { view } : {}),
           ...(verify ? { verify: true } : {}),

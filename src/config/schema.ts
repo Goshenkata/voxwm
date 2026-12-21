@@ -148,8 +148,16 @@ export const ConfigSchema = z.object({
 
   planner: ModelEndpoint.extend({
     enabled: z.boolean().default(true),
-    /** Attach a screenshot on demand (via `look` or after failures) when vision is enabled. */
-    vision: z.boolean().default(true),
+    /**
+     * When to attach a monitor screenshot to planner calls (requires vision.enabled):
+     * "always" (every planner round), "on_demand" (after `look` or failed steps), or "off".
+     */
+    vision: z
+      .union([
+        z.enum(["always", "on_demand", "off"]),
+        z.boolean().transform((v): "always" | "off" => (v ? "always" : "off")),
+      ])
+      .default("always"),
   }).strict(),
 
   vision: ModelEndpoint.extend({
@@ -421,6 +429,10 @@ export const ConfigSchema = z.object({
       history_rounds: z.number().int().min(1).max(10).default(4),
       /** How long an unfinished request is kept for "keep going". */
       resume_ms: Millis.default(120_000),
+      /** Recent completed/failed turns shown to the planner for vague follow-ups (0 disables). */
+      memory_turns: z.number().int().min(0).max(20).default(5),
+      /** How long each recent turn stays in short-term memory. */
+      memory_ttl_ms: Millis.default(180_000),
     })
     .strict()
     .prefault({}),

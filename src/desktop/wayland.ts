@@ -11,6 +11,7 @@ import type { Direction, MouseButton, Point, Rect } from "../core/types.ts";
 import { CommandError, run } from "../util/process.ts";
 import { evdevCodes } from "./evdev.ts";
 import type {
+  CaptureOptions,
   HealthCheck,
   Keyboard,
   Pointer,
@@ -178,8 +179,13 @@ export class YdotoolWheel implements Wheel {
 }
 
 export class GrimCapture implements ScreenCapture {
-  async capture(rect: Rect, signal?: AbortSignal): Promise<Buffer> {
+  async capture(rect: Rect, signal?: AbortSignal, options?: CaptureOptions): Promise<Buffer> {
     const geometry = `${rect.x},${rect.y} ${rect.width}x${rect.height}`;
-    return run("grim", ["-t", "png", "-g", geometry, "-"], opts(signal));
+    const format = options?.format ?? "png";
+    const args =
+      format === "jpeg"
+        ? ["-t", "jpeg", "-q", String(options?.quality ?? 80), "-g", geometry, "-"]
+        : ["-t", "png", "-g", geometry, "-"];
+    return run("grim", args, opts(signal));
   }
 }

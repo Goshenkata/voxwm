@@ -1,12 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import { DesktopView } from "../src/integrations/view.ts";
+import { OllamaPlanner, SCREEN_NOTE } from "../src/intent/planner.ts";
 import type { OllamaClient } from "../src/llm/ollama.ts";
+import { NO_SESSIONS } from "../src/sessions/registry.ts";
 import {
   DesktopScreenSnapshotter,
   DisabledLocator,
+  type LocateEvent,
   OllamaVisionLocator,
   toScreen,
 } from "../src/vision/locator.ts";
-import { fakeDesktop } from "./helpers.ts";
+import { fakeApps, fakeBrowser, fakeDesktop } from "./helpers.ts";
 
 const signal = () => new AbortController().signal;
 
@@ -79,5 +83,68 @@ describe("DesktopScreenSnapshotter", () => {
 describe("DisabledLocator", () => {
   it("explains that vision.enabled is required", async () => {
     await expect(new DisabledLocator().locate()).rejects.toThrow(/vision\.enabled/);
+  });
+});
+
+describe("OllamaVisionLocator telemetry", () => {
+  it("reports locate events via onLocate", async () => {
+    const { desktop } = fakeDesktop();
+    const events: LocateEvent[] = [];
+    const ollama = {
+      structured: vi.fn(async () => ({ found: true, x: 500, y: 250 })),
+    } as unknown as OllamaClient;
+    const locator = new OllamaVisionLocator(desktop, ollama, {
+      model: "gemma4:e4b",
+      think: false,
+      timeoutMs: 10_000,
+      onLocate: (e) => events.push(e),
+    });
+
+    await locator.locate("Apply", signal());
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      target: "Apply",
+      found: true,
+      point: { x: 960, y: 300 },
+    });
+  });
+});
+
+describe("OllamaPlanner always-on vision", () => {
+  it("captures and attaches a screenshot on round 1 when captureScreen is configured", async () => {
+    const structured = vi.fn(async () => ({
+      steps: [{ action: "click", target: "NIGHTCORE MIX" }],
+      finish: { success: true, reason: "clicked video" },
+    }));
+    const resolved: { vision: boolean; request: string }[] = [];
+    const planner = new OllamaPlanner({ structured } as unknown as OllamaClient, {
+      model: "gemma4:e4b",
+      think: false,
+      timeoutMs: 10_000,
+      windowManager: "sway",
+      view: new DesktopView([]),
+      captureScreen: async () => "JPEG_BASE64",
+      onResolve: (info) => resolved.push(info),
+    });
+
+    const intent = await planner.resolve(
+      { raw: "Play the upper left.", text: "play the upper left" },
+      {
+        snapshot: async () => ({ focused: undefined, windows: [], workspaces: [] }),
+        apps: fakeApps().apps,
+        browser: fakeBrowser().browser,
+        sessions: NO_SESSIONS,
+        signal: signal(),
+      },
+    );
+
+    expect(intent.kind).toBe("plan");
+    expect(resolved).toEqual([{ vision: true, request: "Play the upper left." }]);
+    const [, req] = structured.mock.calls[0] as unknown as [
+      unknown,
+      { messages: { content: string; images?: string[] }[] },
+    ];
+    expect(req.messages[1]?.images).toEqual(["JPEG_BASE64"]);
+    expect(req.messages[1]?.content).toContain(SCREEN_NOTE);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeWindows, positionOf } from "../src/intent/describe.ts";
+import { describeFocus, describeWindows, positionOf } from "../src/intent/describe.ts";
 import { WORKSPACES, windowInfo } from "./helpers.ts";
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
@@ -36,6 +36,15 @@ describe("describeWindows", () => {
         '  kitty "btop" (full)',
         "Workspace music: empty",
       ].join("\n"),
+    );
+  });
+
+  it("summarizes the focused window in a single top-level line", () => {
+    expect(
+      describeFocus({ windows: [right, left, other], workspaces: WORKSPACES, focused: right }),
+    ).toBe('Currently looking at: firefox "GitHub" on Workspace 1');
+    expect(describeFocus({ windows: [], workspaces: WORKSPACES, focused: undefined })).toBe(
+      "Currently looking at: empty Workspace 1 (no focused window)",
     );
   });
 });

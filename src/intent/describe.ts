@@ -84,6 +84,19 @@ function workspaceBlock(
 
 const order = (w: WorkspaceInfo) => (w.num < 0 ? Number.POSITIVE_INFINITY : w.num);
 
+/** Concise one-line header stating the window the user is currently looking at. */
+export function describeFocus(snapshot: DesktopSnapshot): string {
+  const f = snapshot.focused;
+  if (!f) {
+    const ws = snapshot.workspaces.find((w) => w.focused)?.name;
+    return ws
+      ? `Currently looking at: empty Workspace ${ws} (no focused window)`
+      : "Currently looking at: no focused window";
+  }
+  const title = f.title.length > 70 ? `${f.title.slice(0, 69)}…` : f.title;
+  return `Currently looking at: ${f.app}${title ? ` "${title}"` : ""} on Workspace ${f.workspace}`;
+}
+
 /** Every workspace, the current one first, with any details under their windows. */
 export function describeWindows(
   snapshot: DesktopSnapshot,

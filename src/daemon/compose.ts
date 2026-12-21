@@ -90,6 +90,7 @@ import {
   type ScreenSnapshotter,
 } from "../vision/locator.ts";
 import { VoxDaemon } from "./daemon.ts";
+import { RecentCommandMemory } from "./memory.ts";
 
 export interface ComposeOptions {
   readonly dryRun?: boolean;
@@ -263,7 +264,7 @@ export async function createCommandParts(
   config: Config,
   desktop: Desktop,
   browser: BrowserServices = createBrowserServices(config),
-  options: { readonly kittyRemote?: KittyRemote } = {},
+  options: { readonly kittyRemote?: KittyRemote; readonly log?: Logger } = {},
 ) {
   // The desktop's own terminal and browser, unless the settings name others.
   const roles = await systemApps({
@@ -333,6 +334,13 @@ export async function createCommandParts(
     modelUrl(config.planner, config),
     config.ollama.keep_alive,
   );
+  const screenSnapshotter: ScreenSnapshotter | undefined =
+    config.vision.enabled && config.planner.vision !== "off"
+      ? new DesktopScreenSnapshotter(desktop)
+      : undefined;
+  const captureScreen = screenSnapshotter
+    ? (signal: AbortSignal) => screenSnapshotter.capture(signal)
+    : undefined;
   const resolvers: Resolver[] = [
     new RuleResolver([...macroRules(config.macros), ...BUILTIN_RULES]),
   ];
@@ -346,6 +354,13 @@ export async function createCommandParts(
         windowManager: desktop.wm.name,
         system,
         view,
+        ...(config.planner.vision === "always" && captureScreen ? { captureScreen } : {}),
+        ...(options.log
+          ? {
+              onResolve: ({ vision, request }) =>
+                options.log?.info({ vision, request }, "planning"),
+            }
+          : {}),
       }),
     );
   }
@@ -358,13 +373,14 @@ export async function createCommandParts(
           think: config.vision.think,
           contextLength: config.vision.num_ctx,
           timeoutMs: config.vision.timeout_ms,
+          ...(options.log
+            ? {
+                onLocate: (event) => options.log?.info(event, "vision locate"),
+              }
+            : {}),
         },
       )
     : new DisabledLocator();
-  const screenSnapshotter: ScreenSnapshotter | undefined =
-    config.vision.enabled && config.planner.vision
-      ? new DesktopScreenSnapshotter(desktop)
-      : undefined;
   return {
     apps,
     router: new IntentRouter(resolvers),
@@ -422,7 +438,10 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
       ? dryRunKittyRemote(realKitty, (line) => log.info(`[dry run] ${line}`))
       : realKitty;
   const { apps, router, locator, screenSnapshotter, sessions, editors, vscodeBridge, voice, view } =
-    await createCommandParts(config, desktop, browser, kittyRemote ? { kittyRemote } : {});
+    await createCommandParts(config, desktop, browser, {
+      ...(kittyRemote ? { kittyRemote } : {}),
+      log,
+    });
   const baseTranscriber: Transcriber = new WhisperServerTranscriber({
     url: config.whisper.url,
     language: config.whisper.language,
@@ -460,6 +479,10 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
     ...(screenSnapshotter
       ? { captureScreen: (signal: AbortSignal) => screenSnapshotter.capture(signal) }
       : {}),
+    memory: new RecentCommandMemory({
+      maxTurns: config.agent.memory_turns,
+      ttlMs: config.agent.memory_ttl_ms,
+    }),
     router,
     voice,
     log,

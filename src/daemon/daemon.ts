@@ -30,6 +30,7 @@ import { NO_STT_CONTEXT, type SttContextProvider } from "../stt/context.ts";
 import type { Transcriber } from "../stt/types.ts";
 import type { Notifier } from "../ui/notifier.ts";
 import { Handoff } from "./handoff.ts";
+import { type CommandMemory, RecentCommandMemory } from "./memory.ts";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
 
@@ -66,6 +67,8 @@ export interface DaemonDeps {
   readonly view?: Pick<DesktopView, "describe">;
   /** Captures a screenshot of the focused monitor for `look` steps or failure retries. */
   readonly captureScreen?: (signal: AbortSignal) => Promise<string | undefined>;
+  /** Short-term cross-command memory for vague follow-ups. */
+  readonly memory?: CommandMemory;
   readonly notifier: Notifier;
   readonly log: Logger;
   /** Builds the executor; the daemon supplies how confirmations are asked. */
@@ -94,6 +97,7 @@ export class VoxDaemon implements ControlTarget {
   /** The app's voice input is on for the current speech (the status says so). */
   #handingOff = false;
   readonly #executor: Executor;
+  readonly #memory: CommandMemory;
   #status: Status = { phase: "off", updatedAt: Date.now() };
   #stream: AudioStream | undefined;
   #listening: Promise<void> | undefined;
@@ -118,6 +122,12 @@ export class VoxDaemon implements ControlTarget {
       minRms: vad.min_rms,
     });
     this.#executor = deps.createExecutor((question, signal) => this.#confirm(question, signal));
+    this.#memory =
+      deps.memory ??
+      new RecentCommandMemory({
+        maxTurns: deps.config.agent.memory_turns,
+        ttlMs: deps.config.agent.memory_ttl_ms,
+      });
   }
 
   get isListening(): boolean {
@@ -429,12 +439,14 @@ export class VoxDaemon implements ControlTarget {
     try {
       this.#setStatus("thinking", utterance.text);
       const snapshot = lazySnapshot(desktop.wm, job.signal);
+      const recentHistory = this.#memory.recent();
       const context = {
         snapshot,
         apps,
         browser,
         sessions,
         ...(editors ? { editors } : {}),
+        ...(recentHistory.length ? { recentHistory } : {}),
         signal: job.signal,
       };
       const intent = await router.resolve(utterance, context);
@@ -474,6 +486,7 @@ export class VoxDaemon implements ControlTarget {
           executor: this.#executor,
           ...(view ? { view } : {}),
           ...(captureScreen ? { captureScreen } : {}),
+          ...(recentHistory.length ? { recentHistory } : {}),
           pageItems: config.integrations.browser.page_items,
         },
         job.signal,
@@ -498,6 +511,19 @@ export class VoxDaemon implements ControlTarget {
           },
         },
       );
+      const focusedWin = await snapshot()
+        .then((s) => s.focused)
+        .catch(() => undefined);
+      const focusedLabel = focusedWin
+        ? `${focusedWin.app}${focusedWin.title ? ` "${focusedWin.title}"` : ""} on Workspace ${focusedWin.workspace}`
+        : undefined;
+      this.#memory.record({
+        request: request.raw,
+        actions: result.rounds.flatMap((r) => r.steps),
+        outcome: result.outcome,
+        ...(result.outcome !== "done" ? { reason: result.reason } : {}),
+        ...(focusedLabel ? { focused: focusedLabel } : {}),
+      });
       if (result.outcome !== "done") return this.#unfinishedRequest(request, result, log);
       const summary = result.plans
         .filter((p) => p.steps.length > 0)
@@ -512,6 +538,12 @@ export class VoxDaemon implements ControlTarget {
         this.#settle("cancelled");
         return "cancelled";
       }
+      this.#memory.record({
+        request: utterance.raw,
+        actions: [],
+        outcome: "failed",
+        reason: errorMessage(error),
+      });
       log.warn(
         {
           error: errorMessage(error),

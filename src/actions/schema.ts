@@ -28,13 +28,15 @@ const WorkspaceRef = z
   .union([z.number().int().min(0).max(99), z.string().min(1).max(40)])
   .describe("workspace number, or its name");
 
-/** Another window, named by app or title; leaving it out means the focused window. */
+/** Another window, named by app, title, position or workspace; leaving it out means the focused window. */
 const TargetWindow = z
   .string()
   .min(1)
   .max(80)
   .optional()
-  .describe("app or title of the window to act on; omit for the focused window");
+  .describe(
+    'app, title, or position/workspace of the window (e.g. "firefox on the left", "other firefox", "kitty on workspace 2"); omit for the focused window',
+  );
 
 export const FocusWorkspace = z
   .object({ action: z.literal("focus_workspace"), workspace: WorkspaceRef })
@@ -60,9 +62,15 @@ export const FocusDirection = z
 export const FocusWindow = z
   .object({
     action: z.literal("focus_window"),
-    query: z.string().min(1).max(80).describe("app name or words from the window title"),
+    query: z
+      .string()
+      .min(1)
+      .max(80)
+      .describe(
+        'app, title, or position/workspace of the window (e.g. "kitty", "firefox on the left")',
+      ),
   })
-  .describe("Focus an open window by app or title.");
+  .describe("Focus an open window by app, title, position, or workspace.");
 
 export const MoveWindow = z
   .object({ action: z.literal("move_window"), direction: Direction, window: TargetWindow })
@@ -259,10 +267,13 @@ export const TypeText = z
   .object({
     action: z.literal("type"),
     text: z.string().min(1).max(500),
-    submit: z.boolean().optional().describe("press Enter afterwards"),
+    submit: z.boolean().optional().describe("press Enter afterwards (e.g. to run a shell command)"),
     ref: PageRef.optional().describe("a text field of the page: replaces its content"),
+    window: TargetWindow,
   })
-  .describe("Type text into the focused window, or into a page field.");
+  .describe(
+    "Type text or run a shell command (with submit: true) in the focused window, a named window, or a page field.",
+  );
 
 export const Scroll = z
   .object({
