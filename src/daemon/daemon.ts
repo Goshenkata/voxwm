@@ -86,6 +86,13 @@ interface UnfinishedRequest {
   readonly until: number;
 }
 
+/** A command spoken while another command is running, waiting to run next. */
+interface QueuedCommand {
+  readonly utterance: Utterance;
+  readonly log: Logger;
+  readonly resolve: (result: string) => void;
+}
+
 export class VoxDaemon implements ControlTarget {
   readonly #deps: DaemonDeps;
   readonly #events = new EventEmitter();
@@ -102,6 +109,7 @@ export class VoxDaemon implements ControlTarget {
   #stream: AudioStream | undefined;
   #listening: Promise<void> | undefined;
   #job: AbortController | undefined;
+  readonly #queue: QueuedCommand[] = [];
   #confirmation: PendingConfirmation | undefined;
   /** Transcriptions run one at a time, in the order speech ended. */
   #transcriptions: Promise<void> = Promise.resolve();
@@ -200,6 +208,7 @@ export class VoxDaemon implements ControlTarget {
   }
 
   async shutdown(): Promise<void> {
+    this.#clearQueue("cancelled");
     this.#job?.abort();
     this.#confirmation?.answer(false);
     await this.stopListening();
@@ -403,10 +412,36 @@ export class VoxDaemon implements ControlTarget {
     if (control && this.#isControl(utterance)) return this.#control(control);
     if (this.#confirmation) return "waiting for yes or no";
     if (this.#job) {
-      this.#flash(`busy, ignored "${utterance.text}"`);
-      return "busy";
+      const limit = this.#deps.config.agent.queue_size;
+      if (limit <= 0 || this.#queue.length >= limit) {
+        log.info({ raw: utterance.raw, queued: this.#queue.length }, "busy, ignored");
+        this.#flash(`busy, ignored "${utterance.text}"`);
+        return "busy";
+      }
+      return new Promise<string>((resolve) => {
+        this.#queue.push({ utterance, log, resolve });
+        log.info({ raw: utterance.raw, queued: this.#queue.length }, "queued");
+        this.#flash(`queued "${utterance.text}"`);
+      });
     }
     return this.#runCommand(utterance, log);
+  }
+
+  #clearQueue(reason: string): void {
+    if (this.#queue.length === 0) return;
+    const dropped = this.#queue.splice(0);
+    this.#deps.log.info({ count: dropped.length, reason }, "queue cleared");
+    for (const item of dropped) item.resolve(reason);
+  }
+
+  #runNextQueued(): void {
+    if (this.#job || this.#confirmation || this.#queue.length === 0) return;
+    const next = this.#queue.shift();
+    if (!next) return;
+    void this.#runCommand(next.utterance, next.log).then(
+      (result) => next.resolve(result),
+      (error) => next.resolve(`failed: ${errorMessage(error)}`),
+    );
   }
 
   #control(command: Exclude<ControlCommand, "resume">): string {
@@ -417,11 +452,13 @@ export class VoxDaemon implements ControlTarget {
         this.#confirmation.answer(command === "yes");
         return command;
       case "stop":
+        this.#clearQueue("cancelled");
         this.#confirmation?.answer(false);
         this.#job?.abort();
         this.#settle("stopped");
         return "stopped";
       case "sleep":
+        this.#clearQueue("cancelled");
         this.#job?.abort();
         void this.stopListening();
         return "microphone off";
@@ -431,6 +468,7 @@ export class VoxDaemon implements ControlTarget {
   async #runCommand(utterance: Utterance, log: Logger): Promise<string> {
     const job = new AbortController();
     this.#job = job;
+    clearTimeout(this.#messageTimer);
     const { config, desktop, router, apps, browser, sessions, editors, view, captureScreen } =
       this.#deps;
     const started = performance.now();
@@ -555,7 +593,10 @@ export class VoxDaemon implements ControlTarget {
       this.#fail(errorMessage(error));
       return `failed: ${errorMessage(error)}`;
     } finally {
-      if (this.#job === job) this.#job = undefined;
+      if (this.#job === job) {
+        this.#job = undefined;
+        this.#runNextQueued();
+      }
     }
   }
 

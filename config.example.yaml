@@ -251,6 +251,7 @@ agent:
   resume_ms: 120000       # how long "keep going" can pick up an unfinished request
   memory_turns: 5         # recent turns kept in short-term memory for vague follow-ups (0: off)
   memory_ttl_ms: 180000   # how long a turn stays in short-term memory (3 min)
+  queue_size: 2           # commands spoken while busy that wait to run next (0: drop while busy)
 
 ui:
   notify: true
