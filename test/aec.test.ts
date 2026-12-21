@@ -26,6 +26,8 @@ describe("PipeWire AEC3 config", () => {
     expect(conf).toContain("monitor.mode = true");
     expect(conf).toContain("node.latency = 960/48000");
     expect(conf).toContain(`node.name = "${DEFAULT_AEC_SOURCE}"`);
+    expect(conf).toContain("priority.session = 0");
+    expect(conf).toContain("priority.driver = 0");
     expect(conf).toContain("node.passive = true");
     expect(conf).not.toContain("webrtc.extended_filter");
 
