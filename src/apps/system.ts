@@ -20,6 +20,11 @@ const PACKAGE_MANAGERS: readonly (readonly [command: string, usage: string])[] =
 
 const EDITORS = ["nvim", "vim", "helix", "nano"] as const;
 
+export interface CliToolFact {
+  readonly name: string;
+  readonly command: string;
+}
+
 export interface SystemFacts {
   readonly distribution?: string;
   readonly windowManager: string;
@@ -29,6 +34,8 @@ export interface SystemFacts {
   readonly editor?: string;
   /** Usage lines of the installed package managers. */
   readonly packageManagers: readonly string[];
+  /** Named CLI tools with their executable name (e.g. Antigravity CLI -> agy). */
+  readonly cliTools?: readonly CliToolFact[];
 }
 
 const basename = (path: string) => path.split("/").at(-1) ?? path;
@@ -48,6 +55,7 @@ export function parseOsRelease(text: string): string | undefined {
 export async function gatherSystemFacts(options: {
   readonly windowManager: string;
   readonly apps: Readonly<Record<string, AppTarget>>;
+  readonly cliTools?: readonly CliToolFact[];
   readonly env?: NodeJS.ProcessEnv;
   readonly exists?: (command: string) => Promise<boolean>;
   readonly osRelease?: () => Promise<string>;
@@ -76,6 +84,7 @@ export async function gatherSystemFacts(options: {
     ...(terminal ? { terminal } : {}),
     ...(browser ? { browser } : {}),
     ...(editor ? { editor } : {}),
+    ...(options.cliTools?.length ? { cliTools: options.cliTools } : {}),
   };
 }
 
@@ -91,5 +100,9 @@ export function describeSystem(facts: SystemFacts): string {
   const lines = [`System: ${parts.join("; ")}.`];
   if (facts.packageManagers.length)
     lines.push(`Package managers: ${facts.packageManagers.join("; ")}.`);
+  if (facts.cliTools?.length) {
+    const formatted = facts.cliTools.map((t) => `${t.name} (run "${t.command}")`).join("; ");
+    lines.push(`CLI tools: ${formatted}.`);
+  }
   return lines.join("\n");
 }

@@ -130,6 +130,8 @@ export const ConfigSchema = z.object({
           max_chars: z.number().int().min(100).max(2000).default(320),
           max_apps: z.number().int().min(0).max(100).default(8),
           max_sessions: z.number().int().min(0).max(30).default(8),
+          /** Frequent shell-history commands included when a terminal is focused (0 disables). */
+          max_commands: z.number().int().min(0).max(30).default(12),
         })
         .strict()
         .prefault({}),
@@ -214,6 +216,8 @@ export const ConfigSchema = z.object({
           /** Last lines of output under the focused terminal, and under the others. */
           output_lines: z.number().int().min(0).default(10),
           other_output_lines: z.number().int().min(0).default(3),
+          /** Frequent shell-history commands listed under the focused terminal (0 disables). */
+          history_commands: z.number().int().min(0).max(40).default(15),
         })
         .strict()
         .prefault({}),

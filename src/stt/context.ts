@@ -5,6 +5,7 @@
 import { basename } from "node:path";
 import type { AppCatalog } from "../apps/catalog.ts";
 import type { WindowInfo, WindowManager } from "../desktop/types.ts";
+import type { CommandHistory } from "../integrations/history.ts";
 import type { VsCodeBridge } from "../integrations/vscode.ts";
 import type { SessionServices } from "../sessions/types.ts";
 
@@ -27,9 +28,14 @@ export interface DesktopSttContextOptions {
   readonly vscode?: Pick<VsCodeBridge, "instances"> | undefined;
   /** Dictation target names (e.g. "Claude Code", "Antigravity"). */
   readonly voiceTargetNames?: readonly string[] | undefined;
+  /** Frequent shell-history commands injected when a terminal window is focused. */
+  readonly commandHistory?: CommandHistory | undefined;
+  /** Window app names treated as terminals (from safety.terminals). */
+  readonly terminalApps?: readonly string[] | undefined;
   readonly maxChars?: number | undefined;
   readonly maxApps?: number | undefined;
   readonly maxSessions?: number | undefined;
+  readonly maxCommands?: number | undefined;
   readonly timeoutMs?: number | undefined;
 }
 
@@ -122,6 +128,20 @@ export class DesktopSttContextProvider implements SttContextProvider {
 
     const sortedWindows = [...windows].sort((a, b) => Number(b.focused) - Number(a.focused));
     for (const w of sortedWindows) pushTerm(cleanWindowApp(w.app));
+
+    // When a terminal is focused, prioritize the user's frequent shell commands so STT recognizes
+    // CLI tools like paru, agy, btop, fastfetch, etc.
+    const maxCommands = this.#options.maxCommands ?? 12;
+    const focused = sortedWindows.find((w) => w.focused);
+    const terminalSet = new Set((this.#options.terminalApps ?? []).map((t) => t.toLowerCase()));
+    const terminalFocused =
+      focused !== undefined &&
+      (terminalSet.has(focused.app.toLowerCase()) ||
+        terminalSet.has(cleanWindowApp(focused.app).toLowerCase()));
+    if (terminalFocused && this.#options.commandHistory && maxCommands > 0) {
+      const commands = await this.#options.commandHistory.topCommands(maxCommands).catch(() => []);
+      for (const cmd of commands) pushTerm(cmd, 32);
+    }
 
     const [sessionEntries, vscodeInstances] = await Promise.all([
       this.#options.sessions.list({ windows, signal: combined }).catch(() => []),

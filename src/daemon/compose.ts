@@ -26,6 +26,7 @@ import { dryRunDesktop } from "../desktop/dry-run.ts";
 import type { Desktop } from "../desktop/types.ts";
 import { BrowserIntegration } from "../integrations/browser.ts";
 import { type VoiceTargetRule, VoiceTargets } from "../integrations/dictation.ts";
+import { type CommandHistory, ShellCommandHistory } from "../integrations/history.ts";
 import {
   dryRunKittyRemote,
   KittenRemote,
@@ -277,6 +278,10 @@ export async function createCommandParts(
   const kittyRemote = kitty.enabled
     ? (options.kittyRemote ?? new KittenRemote(kitty.sockets))
     : undefined;
+  const commandHistory: CommandHistory = new ShellCommandHistory();
+  const cliTools = config.dictation.targets.flatMap((t) =>
+    t.terminal_programs?.[0] ? [{ name: t.name, command: t.terminal_programs[0] }] : [],
+  );
   const kittyHelper = kittyRemote ? new KittyHelper(kittyRemote) : undefined;
   const terminals = kittyRemote
     ? [
@@ -285,8 +290,10 @@ export async function createCommandParts(
           {
             outputLines: kitty.output_lines,
             otherOutputLines: kitty.other_output_lines,
+            historyCommands: kitty.history_commands,
           },
           kittyHelper,
+          commandHistory,
         ),
       ]
     : [];
@@ -328,7 +335,7 @@ export async function createCommandParts(
       : []),
   ]);
   const system = describeSystem(
-    await gatherSystemFacts({ windowManager: desktop.wm.name, apps: appTargets }),
+    await gatherSystemFacts({ windowManager: desktop.wm.name, apps: appTargets, cliTools }),
   );
   const plannerOllama = new OllamaClient(
     modelUrl(config.planner, config),
@@ -344,6 +351,8 @@ export async function createCommandParts(
   const resolvers: Resolver[] = [
     new RuleResolver([...macroRules(config.macros), ...BUILTIN_RULES], {
       sites: config.browser.sites,
+      cliTools,
+      commandHistory,
     }),
   ];
   if (config.planner.enabled) {
@@ -392,6 +401,7 @@ export async function createCommandParts(
     sessions,
     editors,
     vscodeBridge,
+    commandHistory,
     view,
     system,
     voice,
@@ -439,11 +449,21 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
     realKitty && options.dryRun
       ? dryRunKittyRemote(realKitty, (line) => log.info(`[dry run] ${line}`))
       : realKitty;
-  const { apps, router, locator, screenSnapshotter, sessions, editors, vscodeBridge, voice, view } =
-    await createCommandParts(config, desktop, browser, {
-      ...(kittyRemote ? { kittyRemote } : {}),
-      log,
-    });
+  const {
+    apps,
+    router,
+    locator,
+    screenSnapshotter,
+    sessions,
+    editors,
+    vscodeBridge,
+    commandHistory,
+    voice,
+    view,
+  } = await createCommandParts(config, desktop, browser, {
+    ...(kittyRemote ? { kittyRemote } : {}),
+    log,
+  });
   const baseTranscriber: Transcriber = new WhisperServerTranscriber({
     url: config.whisper.url,
     language: config.whisper.language,
@@ -465,9 +485,12 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
         sessions,
         vscode: vscodeBridge,
         voiceTargetNames: config.dictation.targets.map((t) => t.name),
+        commandHistory,
+        terminalApps: config.safety.terminals,
         maxChars: config.whisper.auto_context.max_chars,
         maxApps: config.whisper.auto_context.max_apps,
         maxSessions: config.whisper.auto_context.max_sessions,
+        maxCommands: config.whisper.auto_context.max_commands,
       })
     : NO_STT_CONTEXT;
   const daemon = new VoxDaemon({
