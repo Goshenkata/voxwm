@@ -435,6 +435,8 @@ export const ConfigSchema = z.object({
       memory_turns: z.number().int().min(0).max(20).default(5),
       /** How long each recent turn stays in short-term memory. */
       memory_ttl_ms: Millis.default(180_000),
+      /** Commands spoken while busy that wait to run next in FIFO order (0 disables queueing). */
+      queue_size: z.number().int().min(0).max(10).default(2),
     })
     .strict()
     .prefault({}),
