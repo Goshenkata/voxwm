@@ -4,6 +4,7 @@ import type { Plan, Step } from "../src/actions/schema.ts";
 import {
   historyLines,
   needsCheck,
+  progressView,
   type RoundDeps,
   type RoundOptions,
   runRounds,
@@ -261,6 +262,27 @@ describe("the round loop", () => {
     });
     expect(result).toMatchObject({ outcome: "gave_up", reason: "not done after 45 s" });
     expect(ran).toHaveLength(4); // the first plan, then rounds starting at 0, 20 and 40 s
+  });
+
+  it("stops repeating identical steps even when a media playback clock ticks forward", async () => {
+    expect(progressView("  media: playing 0:12 / 0:23")).toBe("  media: playing");
+    const repeat = { action: "type", text: "Rio", submit: true } as const;
+    const { deps, ran } = setup({
+      replies: [
+        { steps: [repeat], next: "wait" },
+        { steps: [repeat], next: "wait" },
+        { steps: [repeat], next: "wait" },
+      ],
+      views: [
+        "tab 1: Instagram\n  media: playing 0:04 / 0:23",
+        "tab 1: Instagram\n  media: playing 0:12 / 0:23",
+        "tab 1: Instagram\n  media: playing 0:20 / 0:23",
+      ],
+    });
+    const result = await run(plan({ steps: [click("Reels")], next: "open" }, false), deps);
+    expect(result.outcome).toBe("gave_up");
+    expect(result.reason).toContain("no progress");
+    expect(ran).toHaveLength(2);
   });
 
   it("cuts a slow planner call off at the time budget", async () => {
