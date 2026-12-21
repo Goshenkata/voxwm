@@ -99,12 +99,35 @@ function fakeSource(items: readonly AntigravityConversation[]): {
 function focusContext(
   windows: ReturnType<typeof windowInfo>[],
   abortSignal: AbortSignal = signal(),
+  options: { readonly switchToOnReturn?: string | readonly (string | undefined)[] } = {},
 ) {
-  const { desktop, calls } = fakeDesktop(windows);
+  let currentWindows = windows.map((w) => ({ ...w }));
+  const { desktop, calls } = fakeDesktop(currentWindows);
+  const basePress = desktop.keyboard.press.bind(desktop.keyboard);
+  let returnCount = 0;
+  const targets =
+    options.switchToOnReturn === undefined
+      ? undefined
+      : Array.isArray(options.switchToOnReturn)
+        ? options.switchToOnReturn
+        : [options.switchToOnReturn];
+  desktop.wm.windows = async () => currentWindows;
+  desktop.keyboard.press = async (combos, sig) => {
+    await basePress(combos, sig);
+    if (targets && combos.some((c) => c.key === "Return")) {
+      const nextTitle = targets[Math.min(returnCount, targets.length - 1)];
+      returnCount++;
+      if (nextTitle !== undefined) {
+        currentWindows = currentWindows.map((w) =>
+          w.app.toLowerCase().includes("antigravity") ? { ...w, title: nextTitle } : w,
+        );
+      }
+    }
+  };
   const notifications: string[] = [];
   const context: SessionFocusContext = {
     desktop,
-    windows,
+    windows: currentWindows,
     signal: abortSignal,
     notify: (title, body) => void notifications.push(`${title}: ${body}`),
   };
@@ -554,7 +577,9 @@ describe("AntigravityDesktopProvider", () => {
     expect(target).toBeDefined();
     if (!target) return;
 
-    const { context, calls } = focusContext(windows);
+    const { context, calls } = focusContext(windows, signal(), {
+      switchToOnReturn: "Database schema migration - ledger - Antigravity",
+    });
     await provider.focus(target, context);
 
     expect(calls).toEqual([
@@ -587,11 +612,74 @@ describe("AntigravityDesktopProvider", () => {
     expect(target).toBeDefined();
     if (!target) return;
 
-    const { context, calls } = focusContext(windows);
+    const { context, calls } = focusContext(windows, signal(), {
+      switchToOnReturn: "Database schema migration - ledger - Antigravity",
+    });
     await provider.focus(target, context);
 
     expect(calls).toEqual(["key: ctrl+k", "type: Database schema migration", "key: Return"]);
-    expect(slept).toEqual([250, 150]);
+    expect(slept).toEqual([400, 450]);
+  });
+
+  it("retries once after Escape when the first picker attempt does not change the window title", async () => {
+    const { source } = fakeSource(sampleConversations);
+    const provider = new AntigravityDesktopProvider(source, {
+      verifyTimeoutMs: 200,
+      sleep: async () => {},
+    });
+    const windows = [
+      windowInfo({
+        id: 42,
+        app: "antigravity-app",
+        title: "Antigravity",
+        focused: true,
+      }),
+    ];
+    const sessions = await provider.sessions({ windows, signal: signal() });
+    const target = sessions[1];
+    expect(target).toBeDefined();
+    if (!target) return;
+
+    const { context, calls } = focusContext(windows, signal(), {
+      switchToOnReturn: [undefined, "Database schema migration - ledger - Antigravity"],
+    });
+    await provider.focus(target, context);
+
+    expect(calls).toEqual([
+      "key: ctrl+k",
+      "type: Database schema migration",
+      "key: Return",
+      "key: Escape",
+      "key: ctrl+k",
+      "type: Database schema migration",
+      "key: Return",
+    ]);
+  });
+
+  it("throws clearly and dismisses the picker when the window title never switches", async () => {
+    const { source } = fakeSource(sampleConversations);
+    const provider = new AntigravityDesktopProvider(source, {
+      verifyTimeoutMs: 200,
+      sleep: async () => {},
+    });
+    const windows = [
+      windowInfo({
+        id: 42,
+        app: "antigravity-app",
+        title: "Antigravity",
+        focused: true,
+      }),
+    ];
+    const sessions = await provider.sessions({ windows, signal: signal() });
+    const target = sessions[1];
+    expect(target).toBeDefined();
+    if (!target) return;
+
+    const { context, calls } = focusContext(windows);
+    await expect(provider.focus(target, context)).rejects.toThrow(
+      'Antigravity did not switch to "Database schema migration" (still showing "Antigravity")',
+    );
+    expect(calls.at(-1)).toBe("key: Escape");
   });
 
   it("skips picker for unambiguous current session (still focusing window if unfocused)", async () => {
@@ -773,7 +861,9 @@ describe("SessionRegistry and SessionsIntegration with AntigravityDesktopProvide
     );
     expect(hyphenFound?.session.id).toBe(UUID_2);
 
-    const { context, calls } = focusContext(windows);
+    const { context, calls } = focusContext(windows, signal(), {
+      switchToOnReturn: "Plan release notes - docs - Antigravity",
+    });
     const switched = await registry.switchTo({ query: "release notes antigravity" }, context);
     expect(switched.id).toBe(UUID_2);
     expect(calls).toEqual(["key: ctrl+k", "type: Plan release notes", "key: Return"]);

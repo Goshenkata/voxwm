@@ -68,6 +68,7 @@ export class Handoff {
         if (this.target.cancelDelayMs && this.target.cancelDelayMs > 0)
           await this.#sleep(this.target.cancelDelayMs);
         await this.#keyboard.press(this.target.cancel);
+        if (this.target.cancelAfterStop) await this.#sleep(100);
       }
     });
   }
