@@ -187,6 +187,8 @@ export const ConfigSchema = z.object({
         })
         .strict()
         .prefault({}),
+      /** Extra or overridden spoken site names → URLs (merged over built-in common sites). */
+      sites: z.record(z.string().min(1), z.string().min(1)).default({}),
     })
     .strict()
     .prefault({ enabled: false }),
@@ -440,6 +442,8 @@ export const ConfigSchema = z.object({
   ui: z
     .object({
       notify: z.boolean().default(true),
+      /** How long desktop notifications stay on screen before auto-dismissing (ms). */
+      notify_timeout_ms: Millis.default(1_500),
       /** How long the bar shows what was heard or done. */
       message_ms: Millis.default(4_000),
       /** Start listening as soon as the daemon starts. */

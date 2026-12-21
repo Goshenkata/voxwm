@@ -36,6 +36,8 @@ export interface ResolveContext {
   readonly sessions: SessionServices;
   /** VS Code, when the integration is on. */
   readonly editors?: EditorServices;
+  /** Spoken site names → URLs (optional overrides merged over built-in common sites). */
+  readonly sites?: Readonly<Record<string, string>>;
   readonly signal: AbortSignal;
   /** Steps already done for this request, when the planner is asked to continue it. */
   readonly history?: readonly string[];

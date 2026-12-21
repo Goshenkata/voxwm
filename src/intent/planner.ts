@@ -203,6 +203,21 @@ export class OllamaPlanner implements Resolver {
 /** The planner's reply, as the model gives it. */
 export type PlannerReply = z.infer<typeof PlanReply>;
 
+/** Actions that make forward progress toward a goal (never cleanup/teardown like close_tab). */
+const PROGRESS_ACTIONS = new Set([
+  "click",
+  "open_url",
+  "web_search",
+  "type",
+  "select",
+  "media",
+  "look",
+  "history",
+  "switch_tab",
+  "switch_session",
+  "open_file",
+]);
+
 /**
  * A reply as an intent. A first reply that doesn't say what's left is all there is to it (the
  * one-call path), and one without steps is not a desktop command. When continuing a request,
@@ -213,8 +228,20 @@ export function replyIntent(
   utterance: Utterance,
   continuing: boolean,
 ): Intent {
-  const finish =
-    reply.finish ?? (!continuing && !reply.next ? { success: true, reason: "done" } : undefined);
+  // Small models sometimes set finish.success=false to mean "not done yet" while also emitting
+  // forward-progress steps (e.g. "previous click failed, trying next best match"). Run those
+  // steps and check the result next round; keep finish.success=false for empty or teardown replies.
+  const contradictedFail =
+    reply.finish?.success === false &&
+    reply.steps.length > 0 &&
+    reply.steps.every((s) => PROGRESS_ACTIONS.has(s.action));
+  const finish = contradictedFail
+    ? undefined
+    : (reply.finish ??
+      (!continuing && !reply.next ? { success: true, reason: "done" } : undefined));
+  const remaining = !finish
+    ? (reply.next ?? (contradictedFail ? reply.finish?.reason : undefined))
+    : undefined;
   if (reply.steps.length === 0 && !continuing)
     return { kind: "ignore", reason: reply.finish?.reason ?? "the planner had no steps for it" };
   return {
@@ -225,7 +252,7 @@ export function replyIntent(
       request: utterance.raw,
       ...(reply.check ? { check: reply.check } : {}),
       ...(finish ? { finish } : { continues: true }),
-      ...(!finish && reply.next ? { remaining: reply.next } : {}),
+      ...(remaining ? { remaining } : {}),
     },
   };
 }

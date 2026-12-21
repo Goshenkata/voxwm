@@ -7,7 +7,7 @@ whisper:
   language: en
   # Concise vocabulary/glossary hint (keep as comma-separated terms — narrative sentences can cause
   # LLM-based ASR models like Qwen3-ASR to autocomplete the prompt).
-  prompt: "Sway, workspace, Firefox, Chromium, VS Code, kitty, Alacritty, Neovim, Ranger, Spotify, YouTube, Waybar, Claude Code, Antigravity, Ollama, Gemma, Qwen, pacman, yay, systemctl, ydotool, wtype, nvidia-smi, GitHub, TypeScript"
+  prompt: "Sway, workspace, Firefox, Chromium, VS Code, kitty, Alacritty, Neovim, neofetch, Ranger, Spotify, YouTube, Waybar, Claude Code, Antigravity, Ollama, Gemma, Qwen, pacman, yay, systemctl, ydotool, wtype, nvidia-smi, GitHub, TypeScript, Computer, go to workspace"
   # Auto-append live open windows, active agent sessions, open VS Code files, and top apps.
   auto_context:
     enabled: true
@@ -20,6 +20,12 @@ whisper:
     "quad code": "Claude Code"
     "opencodecode": "Open Claude Code"
     "anti-gravity": "Antigravity"
+    "gotoruspace": "go to workspace"
+    "gotorus space": "go to workspace"
+    "got worse space": "go to workspace"
+    "koto workspace": "go to workspace"
+    "word space": "workspace"
+    "neo fetch": "neofetch"
   # beam_size: 5              # whisper-server only: unset = greedy; 5 helps clean speech
   suppress_non_speech: false  # whisper-server only: true sends suppress_nst=true
   # no_speech_threshold: 0.6  # whisper-server only: optional no_speech_thold (0..1)
@@ -95,6 +101,9 @@ browser:
     next_key: shift+n       # YouTube's own keys
     previous_key: shift+p
     play_key: k           # pressed when the browser blocks a script's play() (Firefox autoplay)
+  # Extra or overridden spoken site names -> URLs (merged over built-in common sites).
+  # sites:
+  #   jira: https://jira.example.com
 
 # What the planner is told about each kind of window. `voxwm view` prints it.
 integrations:
@@ -245,6 +254,7 @@ agent:
 
 ui:
   notify: true
+  notify_timeout_ms: 1500
   message_ms: 4000
   listen_on_start: false
 

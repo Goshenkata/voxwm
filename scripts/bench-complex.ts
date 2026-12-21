@@ -497,6 +497,43 @@ const scenarios: Scenario[] = [
       return undefined;
     },
   },
+  {
+    name: "site-open: Open Instagram while Firefox is focused on New Tab",
+    request: "Open Instagram.",
+    windows: [win({ id: 10, app: "firefox", title: "Mozilla Firefox", focused: true })],
+    workspaces: [ws(1, true)],
+    check: (s) => {
+      if (s.launchedApps.length > 0) return `launched duplicate app: ${s.launchedApps.join(", ")}`;
+      if (!s.openedUrls.some((u) => u.url.includes("instagram.com") && u.newTab))
+        return `expected open_url instagram newTab, got ${JSON.stringify(s.openedUrls)}`;
+      return undefined;
+    },
+  },
+  {
+    name: "site-open: Open Instagram in a new tab (never switch_tab)",
+    request: "Open Instagram in a new tab.",
+    windows: [win({ id: 10, app: "firefox", title: "New Tab — Mozilla Firefox", focused: true })],
+    workspaces: [ws(1, true)],
+    check: (s, steps) => {
+      if (steps.some((st) => st.action === "switch_tab"))
+        return `misrouted to switch_tab: ${JSON.stringify(steps)}`;
+      if (!s.openedUrls.some((u) => u.url.includes("instagram.com") && u.newTab))
+        return `expected open_url instagram newTab, got ${JSON.stringify(s.openedUrls)}`;
+      return undefined;
+    },
+  },
+  {
+    name: "site-open (planner): Open an unlisted website (Letterboxd) on Firefox New Tab",
+    request: "Open Letterboxd.",
+    windows: [win({ id: 10, app: "firefox", title: "Mozilla Firefox", focused: true })],
+    workspaces: [ws(1, true)],
+    check: (s, steps) => {
+      if (s.launchedApps.length > 0) return `launched duplicate app: ${s.launchedApps.join(", ")}`;
+      if (!s.openedUrls.some((u) => u.url.includes("letterboxd.com")))
+        return `expected open_url letterboxd.com, got steps=${JSON.stringify(steps)} urls=${JSON.stringify(s.openedUrls)}`;
+      return undefined;
+    },
+  },
 ];
 
 let passed = 0;
