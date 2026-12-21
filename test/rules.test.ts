@@ -39,6 +39,10 @@ describe("isNoise", () => {
 describe("built-in rules", () => {
   it.each<[string, Step[]]>([
     ["Go to workspace three.", [{ action: "focus_workspace", workspace: 3 }]],
+    ["got workspace one", [{ action: "focus_workspace", workspace: 1 }]],
+    ["got a workspace for", [{ action: "focus_workspace", workspace: 4 }]],
+    ["got to space three", [{ action: "focus_workspace", workspace: 3 }]],
+    ["go to work space 2", [{ action: "focus_workspace", workspace: 2 }]],
     ["workspace number 2", [{ action: "focus_workspace", workspace: 2 }]],
     ["Switch to workspace too", [{ action: "focus_workspace", workspace: 2 }]],
     ["workspace music", [{ action: "focus_workspace", workspace: "music" }]],
@@ -156,6 +160,27 @@ describe("browser rules", () => {
     ],
     ["close all youtube tabs", [{ action: "close_tab", tab: "youtube", scope: "all" }]],
     ["open github.com", [{ action: "open_url", url: "github.com", new_tab: true }]],
+    ["Open Instagram.", [{ action: "open_url", url: "https://www.instagram.com", new_tab: true }]],
+    [
+      "Go to Instagram.",
+      [{ action: "open_url", url: "https://www.instagram.com", new_tab: false }],
+    ],
+    [
+      "Open Instagram in a new tab.",
+      [{ action: "open_url", url: "https://www.instagram.com", new_tab: true }],
+    ],
+    [
+      "Go to Instagram in a new tab.",
+      [{ action: "open_url", url: "https://www.instagram.com", new_tab: true }],
+    ],
+    [
+      "Open a new tab with Instagram.",
+      [{ action: "open_url", url: "https://www.instagram.com", new_tab: true }],
+    ],
+    [
+      "Open GitHub in a new tab.",
+      [{ action: "open_url", url: "https://github.com", new_tab: true }],
+    ],
     [
       "Go to en.wikipedia.org/wiki/Sway.",
       [{ action: "open_url", url: "en.wikipedia.org/wiki/Sway", new_tab: false }],
@@ -170,7 +195,22 @@ describe("browser rules", () => {
     "close the music tab", // closing never guesses by meaning
     "tab twelve", // only tabs 1–9 have shortcuts
     "go to the shop", // not an address
+    "open letterboxd in a new tab", // never misrouted to switch_tab ("letterboxd in a new")
   ])("%j is left to the planner", async (raw) => expect(await steps(raw)).toBeUndefined());
+
+  it("resolves custom configured sites while letting installed apps win unless a new tab is requested", async () => {
+    const custom = new RuleResolver(BUILTIN_RULES, {
+      sites: { jira: "https://jira.example.com", firefox: "https://mozilla.org" },
+    });
+    const jira = await custom.resolve(toUtterance("open jira"), resolveContext(windows));
+    expect(jira?.kind === "plan" ? jira.plan.steps : undefined).toEqual([
+      { action: "open_url", url: "https://jira.example.com", new_tab: true },
+    ]);
+    const app = await custom.resolve(toUtterance("open firefox"), resolveContext(windows));
+    expect(app?.kind === "plan" ? app.plan.steps : undefined).toEqual([
+      { action: "launch", app: "Firefox" },
+    ]);
+  });
 
   it("still treats workspaces as workspaces", async () =>
     expect(await steps("go to workspace 3")).toEqual([

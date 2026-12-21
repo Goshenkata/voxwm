@@ -127,6 +127,28 @@ describe("planner replies", () => {
     expect(p.steps).toEqual([]);
     expect(p.finish?.success).toBe(true);
   });
+
+  it("treats progress steps paired with finish.success=false as continuing, but preserves teardown failures", () => {
+    const progress = plan(
+      {
+        steps: [open("https://www.instagram.com")],
+        finish: { success: false, reason: "need to see the newly opened page" },
+      },
+      false,
+    );
+    expect(progress.finish).toBeUndefined();
+    expect(progress.continues).toBe(true);
+    expect(progress.remaining).toBe("need to see the newly opened page");
+
+    const teardown = plan(
+      {
+        steps: [{ action: "close_tab", scope: "all" }],
+        finish: { success: false, reason: "no results found" },
+      },
+      true,
+    );
+    expect(teardown.finish).toEqual({ success: false, reason: "no results found" });
+  });
 });
 
 describe("the round loop", () => {

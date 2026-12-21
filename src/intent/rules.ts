@@ -117,6 +117,52 @@ const ORDINALS: Readonly<Record<string, number>> = {
   last: 9,
 };
 
+/** Built-in spoken website names → URLs (overridable via `browser.sites` in config.yaml). */
+export const DEFAULT_SITES: Readonly<Record<string, string>> = {
+  instagram: "https://www.instagram.com",
+  youtube: "https://www.youtube.com",
+  github: "https://github.com",
+  gmail: "https://mail.google.com",
+  google: "https://www.google.com",
+  reddit: "https://www.reddit.com",
+  wikipedia: "https://en.wikipedia.org",
+  twitter: "https://x.com",
+  facebook: "https://www.facebook.com",
+  linkedin: "https://www.linkedin.com",
+  netflix: "https://www.netflix.com",
+  twitch: "https://www.twitch.tv",
+  chatgpt: "https://chatgpt.com",
+  amazon: "https://www.amazon.com",
+  "hacker news": "https://news.ycombinator.com",
+  "arch wiki": "https://wiki.archlinux.org",
+  "stack overflow": "https://stackoverflow.com",
+  stackoverflow: "https://stackoverflow.com",
+};
+
+/** Looks up a spoken site name ("instagram", "the arch wiki") in configured + default sites. */
+function knownSite(
+  phrase: string,
+  ctx: ResolveContext,
+  explicitNewTab: boolean,
+): string | undefined {
+  const name = phrase
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:the |my )/, "")
+    .replace(/\s+(?:site|website|page)$/, "")
+    .trim();
+  if (!name) return undefined;
+  // Let installed desktop apps win on "open <app>" unless the user explicitly asked for a new tab.
+  if (!explicitNewTab && ctx.apps.find(name)) return undefined;
+  const custom = ctx.sites;
+  if (custom) {
+    for (const [k, v] of Object.entries(custom)) {
+      if (k.trim().toLowerCase() === name) return v;
+    }
+  }
+  return DEFAULT_SITES[name];
+}
+
 /** A web address in what was said: "github.com/x" as written, or "github dot com" spoken. */
 export function spokenAddress(utterance: Utterance): string | undefined {
   const written = /\b((?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s]*)?)/i.exec(utterance.raw)?.[1];
@@ -280,6 +326,8 @@ const BROWSER_RULES: readonly Rule[] = [
       /^(?:go to|switch to|open|show|find|bring up)(?: the| my)? (.+?) tab$|^(?:go to |switch to )?tab (.+)$/,
     build: async (m, u, ctx) => {
       const words = m[1] ?? m[2] ?? "";
+      // "open instagram in a new tab" / "open a new tab" is never switching to an existing tab.
+      if (/(?:^|\s)(?:in )?(?:a |the )?new$/.test(words)) return undefined;
       return (await hasTab(words, ctx)) ? plan(u, { action: "switch_tab", tab: words }) : undefined;
     },
   },
@@ -320,18 +368,30 @@ const BROWSER_RULES: readonly Rule[] = [
     pattern: /^close(?: the| my)? (.+?) tab$/,
     build: async (m, u, ctx) => {
       const words = m[1] ?? "";
+      if (/(?:^|\s)(?:in )?(?:a |the )?new$/.test(words)) return undefined;
       return (await hasTab(words, ctx, true))
         ? plan(u, { action: "close_tab", tab: words })
         : undefined;
     },
   },
   {
+    id: "open-url:new-tab",
+    pattern: /^(?:(?:just )?open )?(?:a )?new tab (?:with|to|for) (.+)$/,
+    build: (m, u, ctx) => {
+      const url = spokenAddress(u) ?? knownSite(m[1] ?? "", ctx, true);
+      return url ? plan(u, { action: "open_url", url, new_tab: true }) : undefined;
+    },
+  },
+  {
     id: "open-url",
-    pattern: /^(go to|open|visit|browse to|navigate to|load) (.+)$/,
-    build: (m, u) => {
-      const url = spokenAddress(u);
-      // "open X" gets a new tab; "go to X" replaces the current page.
-      return url ? plan(u, { action: "open_url", url, new_tab: m[1] === "open" }) : undefined;
+    pattern:
+      /^(go to|(?:go )?open|visit|browse to|navigate to|load) (.+?)(?: in (?:a |the )?new tab)?$/,
+    build: (m, u, ctx) => {
+      const explicitNewTab = /\bin (?:a |the )?new tab$/.test(u.text);
+      const url = spokenAddress(u) ?? knownSite(m[2] ?? "", ctx, explicitNewTab);
+      // "open X" or explicit "in a new tab" opens a new tab; "go to X" replaces the current page.
+      const newTab = explicitNewTab || (m[1]?.endsWith("open") ?? false);
+      return url ? plan(u, { action: "open_url", url, new_tab: newTab }) : undefined;
     },
   },
   {
@@ -555,7 +615,8 @@ export const BUILTIN_RULES: readonly Rule[] = [
   },
   {
     id: "workspace",
-    pattern: /^(?:go to |switch to |open |show )?(?:workspace|desktop|space) (?:number )?(\w+)$/,
+    pattern:
+      /^(?:(?:go to|got to|switch to|open|show) (?:work ?space|desktop|space)|(?:got(?: a)? )?work ?space|(?:desktop|space)) (?:number )?(\w+)$/,
     build: async (m, u, ctx) => {
       const workspace = await existingWorkspace(m[1] ?? "", ctx);
       return workspace === undefined
@@ -775,22 +836,31 @@ export function isCompound(text: string): boolean {
   return COMPOUND.test(text);
 }
 
+export interface RuleResolverOptions {
+  /** Extra or overridden spoken site names → URLs. */
+  readonly sites?: Readonly<Record<string, string>>;
+}
+
 export class RuleResolver implements Resolver {
   readonly name = "rules";
   readonly #rules: readonly Rule[];
+  readonly #sites: Readonly<Record<string, string>> | undefined;
 
-  constructor(rules: readonly Rule[]) {
+  constructor(rules: readonly Rule[], options?: RuleResolverOptions) {
     this.#rules = rules;
+    this.#sites = options?.sites;
   }
 
   async resolve(utterance: Utterance, context: ResolveContext): Promise<Intent | undefined> {
     // Several commands, or a later round of a multi-step request: the planner's job.
     if (isCompound(utterance.text) || context.remaining || context.history?.length)
       return undefined;
+    const ctx: ResolveContext =
+      this.#sites && !context.sites ? { ...context, sites: this.#sites } : context;
     for (const rule of this.#rules) {
       const match = rule.pattern.exec(utterance.text);
       if (!match) continue;
-      const intent = await rule.build(match, utterance, context);
+      const intent = await rule.build(match, utterance, ctx);
       if (intent) return intent;
     }
     return undefined;
