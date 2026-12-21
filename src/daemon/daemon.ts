@@ -90,6 +90,7 @@ interface UnfinishedRequest {
 interface QueuedCommand {
   readonly utterance: Utterance;
   readonly log: Logger;
+  readonly enqueuedAt: number;
   readonly resolve: (result: string) => void;
 }
 
@@ -419,7 +420,7 @@ export class VoxDaemon implements ControlTarget {
         return "busy";
       }
       return new Promise<string>((resolve) => {
-        this.#queue.push({ utterance, log, resolve });
+        this.#queue.push({ utterance, log, enqueuedAt: Date.now(), resolve });
         log.info({ raw: utterance.raw, queued: this.#queue.length }, "queued");
         this.#flash(`queued "${utterance.text}"`);
       });
@@ -436,12 +437,23 @@ export class VoxDaemon implements ControlTarget {
 
   #runNextQueued(): void {
     if (this.#job || this.#confirmation || this.#queue.length === 0) return;
-    const next = this.#queue.shift();
-    if (!next) return;
-    void this.#runCommand(next.utterance, next.log).then(
-      (result) => next.resolve(result),
-      (error) => next.resolve(`failed: ${errorMessage(error)}`),
-    );
+    const ttlMs = this.#deps.config.agent.queue_ttl_ms;
+    const now = Date.now();
+    while (this.#queue.length > 0) {
+      const next = this.#queue.shift();
+      if (!next) return;
+      const waitedMs = now - next.enqueuedAt;
+      if (waitedMs > ttlMs) {
+        next.log.info({ raw: next.utterance.raw, waitedMs }, "dropped stale queued command");
+        next.resolve("expired");
+        continue;
+      }
+      void this.#runCommand(next.utterance, next.log).then(
+        (result) => next.resolve(result),
+        (error) => next.resolve(`failed: ${errorMessage(error)}`),
+      );
+      return;
+    }
   }
 
   #control(command: Exclude<ControlCommand, "resume">): string {
