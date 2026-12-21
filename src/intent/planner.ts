@@ -117,6 +117,7 @@ Windows and apps:
 - "workspace N" always means focus_workspace N, even when that workspace is empty or not listed; workspace_step is only for "next", "previous" and "last".
 - Close, move and focus windows with window, move_window and focus_window (window: an app name, "terminal" or "browser"). "switch to X" for an open window means focus_window X.
 - Only launch apps from the installed list. launch focuses the new window and waits for it, so typing right after it goes there; never add focus_window or wait after a launch, and finish once the launch was all that was asked. "place" puts it right/left/below/above the focused window; focus_window another window first to place it next to that one.
+- For a pop-up, dialog, or visual position not in the view, use look to see the screen, click with a visual target, or Escape instead of giving up.
 
 Keys and terminals:
 - Key combos look like "ctrl+t", "ctrl+shift+t", "Return", "Escape", "F5". Modifiers: ctrl, shift, alt, super. Common shortcuts: new tab ctrl+t, close the current tab ctrl+w, address bar ctrl+l, reload F5, copy ctrl+c, paste ctrl+v, save ctrl+s, find ctrl+f.
@@ -126,8 +127,8 @@ Keys and terminals:
 Browsers and pages:
 - switch_tab for open tabs, close_tab to close one or all/other tabs, open_url for addresses, web_search for searches, history to go back or forward a page (in any app; not keys).
 - Act on a numbered page item by its number ("ref"): click, type (replaces the field's text; "submit": true presses Enter), select (with "option"), scroll, key. Numbers are valid only for the view you were given; never invent one. click with "target" (an item's name, copied exactly) is only for something on screen without a number.
-- To play or find something on YouTube, even with YouTube open, open_url https://www.youtube.com/results?search_query=<words> (never web_search), then click a result.
-- media controls the page's video or audio (play, pause, next, seek by seconds, mute), and only works on a page with a "media:" line. When that line says paused, use media play. When it says playing, the goal is met: don't press play or pause again, and don't click the video again.
+- To play or find something on YouTube, even with YouTube open, open_url https://www.youtube.com/results?search_query=<words> (never web_search) without finish, then click a result once the page loads.
+- media controls the page's video or audio (play, pause, next, seek by seconds, mute), and only works on a page with a "media:" line. When that line says paused, it is not playing yet: use media play. When it says playing, the goal is met: don't press play or pause again, and don't click the video again.
 
 Agent sessions and VS Code:
 - switch_session switches to an open agent session or conversation, by words from its session line ("app" narrows it to one provider).
@@ -168,7 +169,11 @@ export class OllamaPlanner implements Resolver {
         maxTokens: 600,
         messages: [
           { role: "system", content: systemPrompt(this.#options.windowManager) },
-          { role: "user", content: `${desktop}\n\n${requestText(utterance, context)}` },
+          {
+            role: "user",
+            content: `${desktop}\n\n${requestText(utterance, context)}`,
+            ...(context.screenImage ? { images: [context.screenImage] } : {}),
+          },
         ],
       },
     );
@@ -209,9 +214,15 @@ export function replyIntent(
 /** The request, and when continuing it, what was done so far and what to do now. */
 function requestText(utterance: Utterance, context: ResolveContext): string {
   const request = `Request: "${utterance.raw}"`;
-  if (!context.history?.length) return request;
+  const screenNote = context.screenImage
+    ? "A screenshot of the focused monitor is attached. Use it to inspect pop-ups, overlays, or visual layout, and click visible items with a clear target description."
+    : undefined;
+  if (!context.history?.length) {
+    return screenNote ? `${request}\n${screenNote}` : request;
+  }
   return [
     request,
+    ...(screenNote ? [screenNote] : []),
     `Done so far, oldest first:\n${context.history.map((line) => `- ${line}`).join("\n")}`,
     ...(context.remaining ? [`Left to do, as you said: ${context.remaining}`] : []),
     context.verify

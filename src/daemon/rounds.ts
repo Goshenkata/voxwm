@@ -31,6 +31,10 @@ export interface RoundDeps {
   readonly executor: Pick<Executor, "execute" | "describe">;
   /** Looks at the desktop before each later round; without it the planner looks itself. */
   readonly view?: Pick<DesktopView, "describe">;
+  /** Captures a screenshot of the focused monitor for `look` steps or failure retries. */
+  readonly captureScreen?: (signal: AbortSignal) => Promise<string | undefined>;
+  /** Page element limit, matching BrowserIntegration so page-change checks compare equal slices. */
+  readonly pageItems?: number;
   /** Waits for the page after a round; replaceable in tests. */
   readonly waitForPage?: typeof waitForPageChange;
 }
@@ -53,7 +57,11 @@ export const MAX_FAILED_ROUNDS = 2;
 const CHECK_WAIT_MS = 3_000;
 
 /** Actions whose effect the planner can't know when it plans them: a finish after one is checked. */
-export const UNSEEN_EFFECT: ReadonlySet<ActionName> = new Set<ActionName>(["click", "select"]);
+export const UNSEEN_EFFECT: ReadonlySet<ActionName> = new Set<ActionName>([
+  "click",
+  "select",
+  "look",
+]);
 /** …and these, in a request that already took a round (keys pressed on a page). */
 export const UNSEEN_EFFECT_MIDWAY: ReadonlySet<ActionName> = new Set<ActionName>([
   "key",
@@ -190,6 +198,7 @@ export async function runRounds(
   let remaining = options.resume?.remaining;
   let failures = 0;
   let verify = false;
+  let wantScreen = false;
   let plan = first;
   const outOfTime = () => now() - started >= limits.timeBudgetMs;
   const notDone = () => `not done after ${Math.round(limits.timeBudgetMs / 1000)} s`;
@@ -214,6 +223,11 @@ export async function runRounds(
         if (outOfTime()) return result("gave_up", notDone());
         const snapshot = lazySnapshot(desktop.wm, signal);
         const view = deps.view ? await deps.view.describe(await snapshot(), signal) : undefined;
+        const screenImage =
+          wantScreen && deps.captureScreen
+            ? await deps.captureScreen(signal).catch(() => undefined)
+            : undefined;
+        wantScreen = false;
         const left = limits.timeBudgetMs - (now() - started);
         const intent = await router.resolve(utterance, {
           snapshot,
@@ -226,13 +240,14 @@ export async function runRounds(
           ...(remaining ? { remaining } : {}),
           ...(view !== undefined ? { view } : {}),
           ...(verify ? { verify: true } : {}),
+          ...(screenImage ? { screenImage } : {}),
         });
         signal.throwIfAborted();
         if (intent.kind !== "plan") return result("gave_up", "the planner had nothing to do");
         plan = intent.plan;
         if (view !== undefined) planElements = viewElements(view);
         if (view !== undefined) {
-          key = `${view}\n${JSON.stringify(plan.steps)}`;
+          key = `${view}${screenImage ? "\n[screen]" : ""}\n${JSON.stringify(plan.steps)}`;
           if (seen.has(key))
             return result("gave_up", "no progress: the same steps on the same screen");
         }
@@ -241,17 +256,20 @@ export async function runRounds(
       const current: Plan = plan;
       plan = undefined;
       const { finish } = current;
-      const willLook = !finish || (finish.success && needsCheck(current.steps, rounds.length > 0));
+      const askedToLook = current.steps.some((s) => s.action === "look");
+      const onlyLook = askedToLook && current.steps.every((s) => s.action === "look");
+      const willLook =
+        !finish || askedToLook || (finish.success && needsCheck(current.steps, rounds.length > 0));
       onPlan(current, round);
       let error: string | undefined;
       let pageBefore: readonly string[] | undefined;
       if (current.steps.length > 0) {
         // Taken from the view the plan came from: listing the page again would renumber it, and
         // the plan's refs must still name the same elements when the steps run.
-        if (willLook)
+        if (willLook && !onlyLook)
           pageBefore = planElements.length
             ? planElements
-            : await focusedPageElements(desktop, browser, signal);
+            : await focusedPageElements(desktop, browser, signal, deps.pageItems);
         try {
           await executor.execute(current, signal, {
             onStepError: (step, error) => options.onStepError?.(step, error, round),
@@ -276,15 +294,23 @@ export async function runRounds(
       if (error) {
         if (++failures >= MAX_FAILED_ROUNDS) return result("gave_up", `failed again: ${error}`);
         verify = false;
+        wantScreen = true;
       } else {
         failures = 0;
         if (key) seen.add(key);
         if (finish && !finish.success) return result("failed", finish.reason);
         if (finish && !willLook) return result("done", finish.reason);
-        verify = Boolean(finish);
+        if (askedToLook) wantScreen = true;
+        verify = Boolean(finish) && !onlyLook;
         remaining = finish ? undefined : (current.remaining ?? remaining);
       }
-      await wait(desktop, browser, pageBefore, signal, verify ? { timeoutMs: CHECK_WAIT_MS } : {});
+      if (!onlyLook) {
+        const waitOptions = {
+          ...(verify ? { timeoutMs: CHECK_WAIT_MS } : {}),
+          ...(deps.pageItems !== undefined ? { limit: deps.pageItems } : {}),
+        };
+        await wait(desktop, browser, pageBefore, signal, waitOptions);
+      }
     }
   } catch (e) {
     if (signal.aborted || e instanceof CancelledError)

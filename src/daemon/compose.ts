@@ -82,7 +82,13 @@ import type { Transcriber } from "../stt/types.ts";
 import { WhisperServerTranscriber } from "../stt/whisper-server.ts";
 import { NotifySendNotifier, SilentNotifier } from "../ui/notifier.ts";
 import { createJournalSink, type JournalSink } from "../util/journal.ts";
-import { DisabledLocator, type ElementLocator, OllamaVisionLocator } from "../vision/locator.ts";
+import {
+  DesktopScreenSnapshotter,
+  DisabledLocator,
+  type ElementLocator,
+  OllamaVisionLocator,
+  type ScreenSnapshotter,
+} from "../vision/locator.ts";
 import { VoxDaemon } from "./daemon.ts";
 
 export interface ComposeOptions {
@@ -229,6 +235,7 @@ function createSessionServices(
           focusDelayMs: agyDesktop.focus_delay_ms,
           pickerDelayMs: agyDesktop.picker_delay_ms,
           pickerSubmitDelayMs: agyDesktop.picker_submit_delay_ms,
+          verifyTimeoutMs: agyDesktop.verify_timeout_ms,
         },
       ),
     );
@@ -348,15 +355,21 @@ export async function createCommandParts(
         new OllamaClient(modelUrl(config.vision, config), config.ollama.keep_alive),
         {
           model: config.vision.model,
+          think: config.vision.think,
           contextLength: config.vision.num_ctx,
           timeoutMs: config.vision.timeout_ms,
         },
       )
     : new DisabledLocator();
+  const screenSnapshotter: ScreenSnapshotter | undefined =
+    config.vision.enabled && config.planner.vision
+      ? new DesktopScreenSnapshotter(desktop)
+      : undefined;
   return {
     apps,
     router: new IntentRouter(resolvers),
     locator,
+    screenSnapshotter,
     browser,
     sessions,
     editors,
@@ -408,7 +421,7 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
     realKitty && options.dryRun
       ? dryRunKittyRemote(realKitty, (line) => log.info(`[dry run] ${line}`))
       : realKitty;
-  const { apps, router, locator, sessions, editors, vscodeBridge, voice, view } =
+  const { apps, router, locator, screenSnapshotter, sessions, editors, vscodeBridge, voice, view } =
     await createCommandParts(config, desktop, browser, kittyRemote ? { kittyRemote } : {});
   const baseTranscriber: Transcriber = new WhisperServerTranscriber({
     url: config.whisper.url,
@@ -444,6 +457,9 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
     sessions,
     editors,
     view,
+    ...(screenSnapshotter
+      ? { captureScreen: (signal: AbortSignal) => screenSnapshotter.capture(signal) }
+      : {}),
     router,
     voice,
     log,

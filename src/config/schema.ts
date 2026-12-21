@@ -14,6 +14,8 @@ const ModelEndpoint = z.object({
   /** Defaults to ollama.url. */
   url: Url.optional(),
   model: z.string().min(1),
+  /** Sent as Ollama's `think`; leave unset for models without a thinking mode. */
+  think: z.boolean().optional(),
   /** Context window in tokens (Ollama's num_ctx). Smaller fits more of the model on the GPU. */
   num_ctx: z.number().int().min(1024).optional(),
   timeout_ms: Millis.default(30_000),
@@ -146,8 +148,8 @@ export const ConfigSchema = z.object({
 
   planner: ModelEndpoint.extend({
     enabled: z.boolean().default(true),
-    /** Sent as Ollama's `think`; leave unset for models without a thinking mode. */
-    think: z.boolean().optional(),
+    /** Attach a screenshot on demand (via `look` or after failures) when vision is enabled. */
+    vision: z.boolean().default(true),
   }).strict(),
 
   vision: ModelEndpoint.extend({
@@ -188,7 +190,7 @@ export const ConfigSchema = z.object({
         .object({
           tabs_per_window: z.number().int().min(0).default(12),
           /** Buttons and links of the focused page. */
-          page_items: z.number().int().min(0).default(40),
+          page_items: z.number().int().min(0).default(60),
         })
         .strict()
         .prefault({}),
@@ -303,9 +305,11 @@ export const ConfigSchema = z.object({
               /** Wait (ms) after focusing the window before opening the picker. */
               focus_delay_ms: z.number().int().min(0).default(100),
               /** Wait (ms) after opening the picker before typing the conversation title. */
-              picker_delay_ms: z.number().int().min(0).default(250),
+              picker_delay_ms: z.number().int().min(0).default(400),
               /** Wait (ms) after typing the title before pressing Return. */
-              picker_submit_delay_ms: z.number().int().min(0).default(150),
+              picker_submit_delay_ms: z.number().int().min(0).default(450),
+              /** Longest wait (ms) to verify the Antigravity window title switched (0 disables check). */
+              verify_timeout_ms: z.number().int().min(0).default(1_500),
             })
             .strict()
             .prefault({}),

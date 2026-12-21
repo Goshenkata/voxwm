@@ -64,6 +64,8 @@ export interface DaemonDeps {
   readonly editors?: EditorServices;
   /** What the planner sees; looked at again before each later round of a multi-step request. */
   readonly view?: Pick<DesktopView, "describe">;
+  /** Captures a screenshot of the focused monitor for `look` steps or failure retries. */
+  readonly captureScreen?: (signal: AbortSignal) => Promise<string | undefined>;
   readonly notifier: Notifier;
   readonly log: Logger;
   /** Builds the executor; the daemon supplies how confirmations are asked. */
@@ -419,7 +421,8 @@ export class VoxDaemon implements ControlTarget {
   async #runCommand(utterance: Utterance, log: Logger): Promise<string> {
     const job = new AbortController();
     this.#job = job;
-    const { config, desktop, router, apps, browser, sessions, editors, view } = this.#deps;
+    const { config, desktop, router, apps, browser, sessions, editors, view, captureScreen } =
+      this.#deps;
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
     let latestCheck: string | undefined;
@@ -470,6 +473,8 @@ export class VoxDaemon implements ControlTarget {
           router,
           executor: this.#executor,
           ...(view ? { view } : {}),
+          ...(captureScreen ? { captureScreen } : {}),
+          pageItems: config.integrations.browser.page_items,
         },
         job.signal,
         {
