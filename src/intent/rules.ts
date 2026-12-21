@@ -804,6 +804,10 @@ export const BUILTIN_RULES: readonly Rule[] = [
         if (match) {
           text = text.slice(0, inWin.index).trim();
           if (!match.focused) window = winQuery;
+        } else if (ctx.apps.find(winQuery) || ctx.apps.windowNames(winQuery).length > 0) {
+          // User named an app that isn't open yet ("type agy in the terminal"): let the planner
+          // launch it rather than literally typing "in the terminal" into the focused window.
+          return undefined;
         }
       }
       return text

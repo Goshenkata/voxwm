@@ -256,6 +256,8 @@ describe("browser rules", () => {
       { action: "type", text: "agy", window: "terminal" },
     ]);
     expect(await run("Type hello in the terminal.")).toEqual([{ action: "type", text: "hello" }]);
+    // When no terminal is open yet, pass to planner rather than typing "in the terminal" literally.
+    expect(await run("Type agy in the terminal.", windows.slice(0, 1))).toBeUndefined();
   });
 
   it("still treats workspaces as workspaces", async () =>
