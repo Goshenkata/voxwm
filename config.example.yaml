@@ -57,7 +57,7 @@ vad:
   model: ~/.local/share/voxwm/models/silero_vad_16k_op15.onnx
   threshold: 0.5
   min_speech_ms: 200
-  min_silence_ms: 900     # raise if pauses cut you off mid-sentence
+  min_silence_ms: 550     # silence that ends a desktop command (snappy)
   pre_roll_ms: 300
   post_roll_ms: 150
   max_utterance_ms: 15000
@@ -173,7 +173,7 @@ integrations:
 # app transcribes. Start with the command word for a command there: "computer, go to workspace 2".
 dictation:
   command_word: computer
-  pause_ms: 2500            # silence that ends speech in a chat window
+  pause_ms: 2000            # silence that ends speech in a chat window (2 s)
   max_ms: 120000
   targets:
     # Claude Code in tap mode with a combo, which starts recording on the first press:

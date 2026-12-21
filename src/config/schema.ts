@@ -101,8 +101,8 @@ export const ConfigSchema = z.object({
       threshold: z.number().min(0).max(1).default(0.5),
       /** Speech must last this long to count, so clicks and coughs are ignored. */
       min_speech_ms: Millis.default(200),
-      /** Silence that ends a command. Raise it if pauses cut you off mid-sentence. */
-      min_silence_ms: Millis.default(900),
+      /** Silence that ends a desktop command. Raise it if pauses cut you off mid-sentence. */
+      min_silence_ms: Millis.default(550),
       pre_roll_ms: Millis.default(300),
       post_roll_ms: Millis.default(150),
       max_utterance_ms: Millis.default(15_000),
@@ -337,7 +337,7 @@ export const ConfigSchema = z.object({
     .object({
       command_word: z.string().min(1).default("computer"),
       /** Pause that ends speech in a chat window (the app transcribes, so pauses can be longer). */
-      pause_ms: Millis.default(2_500),
+      pause_ms: Millis.default(2_000),
       /** Longest speech handed to an app in one go. */
       max_ms: Millis.default(120_000),
       targets: z.array(VoiceTargetSetting).default([

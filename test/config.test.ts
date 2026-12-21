@@ -29,9 +29,9 @@ describe("settings", () => {
     expect(config.whisper.auto_context.enabled).toBe(true);
     expect(config.whisper.auto_context.max_chars).toBe(320);
     expect(config.whisper.replacements["code code"]).toBe("Claude Code");
-    expect(config.vad.min_silence_ms).toBe(900);
+    expect(config.vad.min_silence_ms).toBe(550);
     expect(config.vad.min_rms).toBe(0);
-    expect(config.dictation.pause_ms).toBe(2_500);
+    expect(config.dictation.pause_ms).toBe(2_000);
     expect(config.audio.echo_cancel.enabled).toBe(true);
     expect(config.audio.echo_cancel.source).toBe("voxwm_echo_cancel_source");
     expect(config.audio.save_clips.enabled).toBe(false);
@@ -59,7 +59,7 @@ describe("settings", () => {
       vad: { model: "~/.local/share/voxwm/models/silero.onnx" },
       whisper: { url: "http://127.0.0.1:8178" },
     });
-    expect(minimal.vad.min_silence_ms).toBe(900);
+    expect(minimal.vad.min_silence_ms).toBe(550);
     expect(minimal.whisper.beam_size).toBeUndefined();
     expect(minimal.whisper.suppress_non_speech).toBe(false);
     expect(minimal.whisper.no_speech_threshold).toBeUndefined();
