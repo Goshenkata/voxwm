@@ -519,6 +519,8 @@ const PAGES: Record<string, string> = {
     <video id=big muted src="/silence.wav" width=400 height=300></video>`,
   "/audio": `<audio id=a muted src="/silence.wav"></audio>`,
   "/autoplay": `<video id=v autoplay src="/silence.wav" width=320 height=180></video>`,
+  "/preview": `<ytd-video-preview><div id="inline-preview-player"><video id=v muted autoplay src="/silence.wav" width=360 height=200></video></div></ytd-video-preview>`,
+  "/hidden-video": `<div style="opacity:0"><video id=v muted autoplay src="/silence.wav" width=360 height=200></video></div>`,
 };
 
 const chromiumPath = ["chromium", "chromium-browser", "google-chrome-stable"]
@@ -742,7 +744,7 @@ describe.skipIf(!chromiumPath)("media in a real Chromium", () => {
     ];
     const results = async (run: (request: object) => Promise<unknown>) => {
       const out: unknown[] = [];
-      for (const path of ["/muted", "/loud", "/none", "/biggest"]) {
+      for (const path of ["/muted", "/loud", "/none", "/biggest", "/preview", "/hidden-video"]) {
         await open(path);
         for (const step of steps) {
           const reply = (await run(step)) as { state?: { currentTime: number } };
@@ -758,7 +760,14 @@ describe.skipIf(!chromiumPath)("media in a real Chromium", () => {
       page.evaluate(`(${extensionScript})(${JSON.stringify(request)})`),
     );
     expect(viaExtension).toEqual(viaPlaywright);
-    expect(viaPlaywright.length).toBe(40);
+    expect(viaPlaywright.length).toBe(60);
+  });
+
+  it("ignores YouTube inline hover previews and ancestor-hidden videos", async () => {
+    await open("/preview");
+    expect(await status()).toBe("none");
+    await open("/hidden-video");
+    expect(await status()).toBe("none");
   });
 
   it("sees autoplay that is waiting for a click", async () => {

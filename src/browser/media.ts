@@ -74,20 +74,30 @@ export async function pageMedia({ op, seconds }: PageMediaRequest): Promise<unkn
     return width > 0 && height > 0 ? width * height : 0;
   };
   const visible = (el: Element) => {
+    if (typeof el.checkVisibility === "function") {
+      if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    }
     const style = getComputedStyle(el);
-    return style.visibility !== "hidden" && style.display !== "none";
+    if (style.visibility === "hidden" || style.display === "none" || style.opacity === "0")
+      return false;
+    const box = el.getBoundingClientRect();
+    return box.width > 0 && box.height > 0;
   };
+  const isPreview = (el: Element) =>
+    Boolean(el.closest("ytd-video-preview, #inline-preview-player"));
   const media = [...document.querySelectorAll<HTMLMediaElement>("video, audio")].filter(
-    (el) => el.currentSrc || el.srcObject || el.getAttribute("src") || el.querySelector("source"),
+    (el) =>
+      (el.currentSrc || el.srcObject || el.getAttribute("src") || el.querySelector("source")) &&
+      !(el.tagName === "VIDEO" && isPreview(el)),
   );
   const videos = media
     .filter((el) => el.tagName === "VIDEO" && visible(el) && area(el) >= 64 * 64)
     .sort((a, b) => area(b) - area(a));
   const el =
     videos[0] ??
-    media.find((m) => !m.paused && !m.ended) ??
+    media.find((m) => !m.paused && !m.ended && (m.tagName === "AUDIO" || visible(m))) ??
     media.find((m) => m.tagName === "AUDIO") ??
-    media[0];
+    media.find((m) => m.tagName === "VIDEO" && visible(m));
   if (!el) return { found: false };
 
   const snapshot = () => {

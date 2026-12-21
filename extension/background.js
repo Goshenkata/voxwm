@@ -106,6 +106,9 @@ function voxwmPage({ op, target, limit = 60, action }) {
   const shown = (el) => {
     const box = el.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return false;
+    if (typeof el.checkVisibility === "function") {
+      if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    }
     const style = getComputedStyle(el);
     return style.visibility !== "hidden" && style.display !== "none" && style.opacity !== "0";
   };
@@ -175,12 +178,47 @@ function voxwmPage({ op, target, limit = 60, action }) {
       ...rows.flatMap((row) => row.sort((a, b) => a.box.left - b.box.left)),
       ...boxes.filter((c) => !c.on),
     ];
+    const isBadge = (text) =>
+      /^(?:\d+:\d+(?::\d+)?|live|shorts|now playing|keep hovering to play)$/i.test(text);
+    const linkHref = (el) => {
+      if (el.tagName !== "A") return "";
+      const raw = el.getAttribute("href");
+      if (!raw || raw.startsWith("#") || raw.startsWith("javascript:")) return "";
+      try {
+        return new URL(raw, location.href).href;
+      } catch {
+        return raw;
+      }
+    };
+    const candidates = ordered
+      .map(({ el }) => ({
+        el,
+        name: (names(el)[0] ?? "").slice(0, 80),
+        value: clean(fieldValue(el)).slice(0, 60),
+        href: linkHref(el),
+      }))
+      .filter((c) => c.name || c.value);
+    const bestForHref = new Map();
+    for (const { href, name } of candidates) {
+      if (!href || !name) continue;
+      const prev = bestForHref.get(href);
+      if (
+        !prev ||
+        (isBadge(prev) && !isBadge(name)) ||
+        (!isBadge(name) && name.length > prev.length)
+      )
+        bestForHref.set(href, name);
+    }
     const items = [];
     const keep = new Set();
-    for (const { el } of ordered) {
-      const name = (names(el)[0] ?? "").slice(0, 60);
-      const value = clean(fieldValue(el)).slice(0, 60);
-      if (!name && !value) continue;
+    const seenHrefs = new Set();
+    for (const { el, name, value, href } of candidates) {
+      if (href) {
+        if (seenHrefs.has(href)) continue;
+        const best = bestForHref.get(href);
+        if (best && !isBadge(best) && isBadge(name)) continue;
+        seenHrefs.add(href);
+      }
       const ref = items.length + 1;
       // Only touch the page where the number changed, so repeated views don't churn the DOM.
       if (el.getAttribute("data-voxwm-ref") !== String(ref))
@@ -347,20 +385,29 @@ async function voxwmMedia({ op, seconds }) {
     return width > 0 && height > 0 ? width * height : 0;
   };
   const visible = (el) => {
+    if (typeof el.checkVisibility === "function") {
+      if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    }
     const style = getComputedStyle(el);
-    return style.visibility !== "hidden" && style.display !== "none";
+    if (style.visibility === "hidden" || style.display === "none" || style.opacity === "0")
+      return false;
+    const box = el.getBoundingClientRect();
+    return box.width > 0 && box.height > 0;
   };
+  const isPreview = (el) => Boolean(el.closest("ytd-video-preview, #inline-preview-player"));
   const media = [...document.querySelectorAll("video, audio")].filter(
-    (el) => el.currentSrc || el.srcObject || el.getAttribute("src") || el.querySelector("source"),
+    (el) =>
+      (el.currentSrc || el.srcObject || el.getAttribute("src") || el.querySelector("source")) &&
+      !(el.tagName === "VIDEO" && isPreview(el)),
   );
   const videos = media
     .filter((el) => el.tagName === "VIDEO" && visible(el) && area(el) >= 64 * 64)
     .sort((a, b) => area(b) - area(a));
   const el =
     videos[0] ??
-    media.find((m) => !m.paused && !m.ended) ??
+    media.find((m) => !m.paused && !m.ended && (m.tagName === "AUDIO" || visible(m))) ??
     media.find((m) => m.tagName === "AUDIO") ??
-    media[0];
+    media.find((m) => m.tagName === "VIDEO" && visible(m));
   if (!el) return { found: false };
 
   const snapshot = () => {
