@@ -365,11 +365,19 @@ const BROWSER_RULES: readonly Rule[] = [
   {
     id: "click",
     pattern: /^(?:click|tap|click on|press on) (.+)$/,
-    build: (m, u) =>
-      plan(u, {
-        action: "click",
-        target: rawAfter(u.raw, /\b(?:click on|click|tap|press on)\b[\s,:]*/i) || (m[1] ?? ""),
-      }),
+    build: (m, u) => {
+      const target = (rawAfter(u.raw, /\b(?:click on|click|tap|press on)\b[\s,:]*/i) || m[1] || "")
+        .replace(/[.!?]+$/, "")
+        .trim();
+      if (
+        !target ||
+        /\b(?:this|that|it|above|below|under|over|next to|beside|other one|previous|instead)\b/i.test(
+          target,
+        )
+      )
+        return undefined;
+      return plan(u, { action: "click", target });
+    },
   },
 ];
 

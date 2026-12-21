@@ -6,6 +6,7 @@ import { z } from "zod";
 import { StepListSchema, StepSchema } from "../actions/schema.ts";
 import type { DesktopView } from "../integrations/view.ts";
 import type { OllamaClient } from "../llm/ollama.ts";
+import { describeFocus } from "./describe.ts";
 import type { Intent, ResolveContext, Resolver, Utterance } from "./types.ts";
 
 export interface PlannerOptions {
@@ -172,7 +173,9 @@ export class OllamaPlanner implements Resolver {
         : undefined);
     this.#options.onResolve?.({ vision: Boolean(screenImage), request: utterance.raw });
     const apps = `Installed apps: ${context.apps.names().slice(0, 80).join(", ")}`;
-    const desktop = [this.#options.system ?? "", view, apps].filter(Boolean).join("\n");
+    const desktop = [describeFocus(snapshot), this.#options.system ?? "", view, apps]
+      .filter(Boolean)
+      .join("\n");
     const continuing = Boolean(context.history?.length);
     const reply: PlannerReply = await this.#ollama.structured(
       continuing ? ContinueReply : PlanReply,
@@ -230,11 +233,19 @@ export function replyIntent(
 /** The request, and when continuing it, what was done so far and what to do now. */
 function requestText(utterance: Utterance, context: ResolveContext, hasScreen: boolean): string {
   const request = `Request: "${utterance.raw}"`;
+  const recentBlock = context.recentHistory?.length
+    ? [
+        "Recent commands (oldest first — use for vague follow-ups, pronouns, or misheard words):",
+        ...context.recentHistory.map((line) => `- ${line}`),
+        'Follow-up rule: match the last command — after a workspace switch ("workspace N"), "go back"/"take me back" means workspace_step "back"; after a browser click, it means history "back"; to close the current tab use key ctrl+w (never scope "other"); to search or refine a search use web_search (never type).',
+      ].join("\n")
+    : undefined;
   const screenNote = hasScreen ? SCREEN_NOTE : undefined;
   if (!context.history?.length) {
-    return screenNote ? `${request}\n${screenNote}` : request;
+    return [recentBlock, request, screenNote].filter(Boolean).join("\n");
   }
   return [
+    ...(recentBlock ? [recentBlock] : []),
     request,
     ...(screenNote ? [screenNote] : []),
     `Done so far, oldest first:\n${context.history.map((line) => `- ${line}`).join("\n")}`,

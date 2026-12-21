@@ -35,6 +35,8 @@ export interface RoundDeps {
   readonly captureScreen?: (signal: AbortSignal) => Promise<string | undefined>;
   /** Page element limit, matching BrowserIntegration so page-change checks compare equal slices. */
   readonly pageItems?: number;
+  /** Recent completed/failed turns (short-term memory), forwarded to the planner on every round. */
+  readonly recentHistory?: readonly string[];
   /** Waits for the page after a round; replaceable in tests. */
   readonly waitForPage?: typeof waitForPageChange;
 }
@@ -240,6 +242,7 @@ export async function runRounds(
           ...(editors ? { editors } : {}),
           signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.ceil(left)))]),
           history: historyLines(rounds, limits.historyRounds),
+          ...(deps.recentHistory?.length ? { recentHistory: deps.recentHistory } : {}),
           ...(remaining ? { remaining } : {}),
           ...(view !== undefined ? { view } : {}),
           ...(verify ? { verify: true } : {}),

@@ -16,6 +16,25 @@ export interface WhisperServerOptions {
 
 const Reply = z.object({ text: z.string() });
 
+const normTerm = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/**
+ * Detects LLM-ASR prompt-echo hallucinations on short non-speech clips, where the model echoes
+ * back the comma-separated vocabulary prompt verbatim (e.g. "Sway, workspace, Firefox, ...").
+ */
+export function isPromptEcho(text: string, prompt: string): boolean {
+  const promptTerms = new Set(prompt.split(",").map(normTerm).filter(Boolean));
+  if (promptTerms.size < 4) return false;
+  const textTerms = text.split(",").map(normTerm).filter(Boolean);
+  if (textTerms.length < 4) return false;
+  const hits = textTerms.filter((t) => promptTerms.has(t)).length;
+  return hits / textTerms.length >= 0.6;
+}
+
 /** Sends each utterance to a whisper.cpp `whisper-server` (its /inference endpoint). */
 export class WhisperServerTranscriber implements Transcriber {
   readonly #options: WhisperServerOptions;
@@ -64,6 +83,7 @@ export class WhisperServerTranscriber implements Transcriber {
     if (!response.ok) {
       throw new Error(`whisper-server returned ${response.status}: ${await response.text()}`);
     }
-    return Reply.parse(await response.json()).text.trim();
+    const text = Reply.parse(await response.json()).text.trim();
+    return prompt && isPromptEcho(text, prompt) ? "" : text;
   }
 }

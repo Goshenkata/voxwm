@@ -90,6 +90,7 @@ import {
   type ScreenSnapshotter,
 } from "../vision/locator.ts";
 import { VoxDaemon } from "./daemon.ts";
+import { RecentCommandMemory } from "./memory.ts";
 
 export interface ComposeOptions {
   readonly dryRun?: boolean;
@@ -478,6 +479,10 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
     ...(screenSnapshotter
       ? { captureScreen: (signal: AbortSignal) => screenSnapshotter.capture(signal) }
       : {}),
+    memory: new RecentCommandMemory({
+      maxTurns: config.agent.memory_turns,
+      ttlMs: config.agent.memory_ttl_ms,
+    }),
     router,
     voice,
     log,

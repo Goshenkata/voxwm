@@ -39,6 +39,8 @@ export interface ResolveContext {
   readonly signal: AbortSignal;
   /** Steps already done for this request, when the planner is asked to continue it. */
   readonly history?: readonly string[];
+  /** Recent completed/failed voice turns (short-term memory for vague follow-ups). */
+  readonly recentHistory?: readonly string[];
   /** What the planner said was left to do, when it is asked to continue. */
   readonly remaining?: string;
   /** The desktop view text, when the caller has just looked (the planner then doesn't look again). */

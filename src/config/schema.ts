@@ -429,6 +429,10 @@ export const ConfigSchema = z.object({
       history_rounds: z.number().int().min(1).max(10).default(4),
       /** How long an unfinished request is kept for "keep going". */
       resume_ms: Millis.default(120_000),
+      /** Recent completed/failed turns shown to the planner for vague follow-ups (0 disables). */
+      memory_turns: z.number().int().min(0).max(20).default(5),
+      /** How long each recent turn stays in short-term memory. */
+      memory_ttl_ms: Millis.default(180_000),
     })
     .strict()
     .prefault({}),
