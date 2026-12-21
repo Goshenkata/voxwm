@@ -148,7 +148,10 @@ export function nameRefs(description: string, elements: readonly string[]): stri
 
 export function needsCheck(steps: readonly Step[], midway: boolean): boolean {
   return steps.some(
-    (s) => UNSEEN_EFFECT.has(s.action) || (midway && UNSEEN_EFFECT_MIDWAY.has(s.action)),
+    (s) =>
+      UNSEEN_EFFECT.has(s.action) ||
+      (s.action === "type" && s.ref !== undefined && s.submit === true) ||
+      (midway && UNSEEN_EFFECT_MIDWAY.has(s.action)),
   );
 }
 

@@ -18,7 +18,15 @@ export interface PlannerOptions {
   readonly system?: string;
   /** Workspaces, windows and what each window's integration knows. */
   readonly view: DesktopView;
+  /** Captures a screenshot of the focused monitor on every planner call (when planner.vision is "always"). */
+  readonly captureScreen?: (signal: AbortSignal) => Promise<string | undefined>;
+  /** Called before each planner Ollama call, for logging whether vision was attached. */
+  readonly onResolve?: (info: { readonly vision: boolean; readonly request: string }) => void;
 }
+
+/** Guidance appended to the user message whenever a monitor screenshot is attached. */
+export const SCREEN_NOTE =
+  "A screenshot of the focused monitor is attached (do not call look). Use it to see videos, pop-ups, overlays, and visual positions. Numbers like [1], [2] belong ONLY to the exact text lines listed above — never invent or reuse a ref for a video, button, or card you only see in the screenshot; use click with a clear target description instead (its visible title or button label; for a toggle or repeated button include its row label like 'OFF toggle next to Dark Mode'; for pop-ups click its close/dismiss button or press Escape).";
 
 const PlanReply = z.object({
   check: z
@@ -155,6 +163,12 @@ export class OllamaPlanner implements Resolver {
   async resolve(utterance: Utterance, context: ResolveContext): Promise<Intent> {
     const snapshot = await context.snapshot();
     const view = context.view ?? (await this.#options.view.describe(snapshot, context.signal));
+    const screenImage =
+      context.screenImage ??
+      (this.#options.captureScreen
+        ? await this.#options.captureScreen(context.signal).catch(() => undefined)
+        : undefined);
+    this.#options.onResolve?.({ vision: Boolean(screenImage), request: utterance.raw });
     const apps = `Installed apps: ${context.apps.names().slice(0, 80).join(", ")}`;
     const desktop = [this.#options.system ?? "", view, apps].filter(Boolean).join("\n");
     const continuing = Boolean(context.history?.length);
@@ -171,8 +185,8 @@ export class OllamaPlanner implements Resolver {
           { role: "system", content: systemPrompt(this.#options.windowManager) },
           {
             role: "user",
-            content: `${desktop}\n\n${requestText(utterance, context)}`,
-            ...(context.screenImage ? { images: [context.screenImage] } : {}),
+            content: `${desktop}\n\n${requestText(utterance, context, Boolean(screenImage))}`,
+            ...(screenImage ? { images: [screenImage] } : {}),
           },
         ],
       },
@@ -212,11 +226,9 @@ export function replyIntent(
 }
 
 /** The request, and when continuing it, what was done so far and what to do now. */
-function requestText(utterance: Utterance, context: ResolveContext): string {
+function requestText(utterance: Utterance, context: ResolveContext, hasScreen: boolean): string {
   const request = `Request: "${utterance.raw}"`;
-  const screenNote = context.screenImage
-    ? "A screenshot of the focused monitor is attached. Use it to inspect pop-ups, overlays, or visual layout, and click visible items with a clear target description."
-    : undefined;
+  const screenNote = hasScreen ? SCREEN_NOTE : undefined;
   if (!context.history?.length) {
     return screenNote ? `${request}\n${screenNote}` : request;
   }

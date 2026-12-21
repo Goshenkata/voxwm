@@ -70,9 +70,15 @@ export interface HealthCheck {
   readonly hint?: string;
 }
 
+export interface CaptureOptions {
+  readonly format?: "png" | "jpeg";
+  /** JPEG quality (1..100), ignored for PNG. */
+  readonly quality?: number;
+}
+
 export interface ScreenCapture {
-  /** A PNG of one rectangle of the screen, in layout coordinates. */
-  capture(rect: Rect, signal?: AbortSignal): Promise<Buffer>;
+  /** A screenshot of one rectangle of the screen, in layout coordinates (PNG by default). */
+  capture(rect: Rect, signal?: AbortSignal, options?: CaptureOptions): Promise<Buffer>;
 }
 
 export interface Desktop {

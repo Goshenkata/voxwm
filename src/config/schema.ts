@@ -148,8 +148,16 @@ export const ConfigSchema = z.object({
 
   planner: ModelEndpoint.extend({
     enabled: z.boolean().default(true),
-    /** Attach a screenshot on demand (via `look` or after failures) when vision is enabled. */
-    vision: z.boolean().default(true),
+    /**
+     * When to attach a monitor screenshot to planner calls (requires vision.enabled):
+     * "always" (every planner round), "on_demand" (after `look` or failed steps), or "off".
+     */
+    vision: z
+      .union([
+        z.enum(["always", "on_demand", "off"]),
+        z.boolean().transform((v): "always" | "off" => (v ? "always" : "off")),
+      ])
+      .default("always"),
   }).strict(),
 
   vision: ModelEndpoint.extend({
