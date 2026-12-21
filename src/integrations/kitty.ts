@@ -11,6 +11,7 @@ import { contractHome } from "../config/paths.ts";
 import type { Desktop, WindowInfo } from "../desktop/types.ts";
 import { wmCommands } from "../desktop/wm-commands.ts";
 import type { RunningProgram, TerminalInspector } from "./dictation.ts";
+import { type CommandHistory, NO_COMMAND_HISTORY } from "./history.ts";
 import { clip, type ViewRequest, type WindowIntegration } from "./types.ts";
 
 const run = promisify(execFile);
@@ -131,9 +132,16 @@ export interface KittyViewLimits {
   /** Output lines under other terminals. */
   readonly otherOutputLines: number;
   readonly lineLength: number;
+  /** Frequent shell-history commands listed under the focused terminal (0 disables). */
+  readonly historyCommands: number;
 }
 
-const DEFAULT_LIMITS: KittyViewLimits = { outputLines: 10, otherOutputLines: 3, lineLength: 120 };
+const DEFAULT_LIMITS: KittyViewLimits = {
+  outputLines: 10,
+  otherOutputLines: 3,
+  lineLength: 120,
+  historyCommands: 15,
+};
 
 export interface KittyInstance {
   readonly socket: string;
@@ -368,15 +376,18 @@ export class KittyIntegration implements WindowIntegration, TerminalInspector {
   readonly #remote: KittyRemote;
   readonly #limits: KittyViewLimits;
   readonly #instances: (signal: AbortSignal) => Promise<readonly KittyInstance[]>;
+  readonly #history: CommandHistory;
 
   constructor(
     remote: KittyRemote,
     limits: Partial<KittyViewLimits> = {},
     helper?: Pick<KittyTerminalHelper, "instances">,
+    history: CommandHistory = NO_COMMAND_HISTORY,
   ) {
     this.#remote = remote;
     this.#limits = { ...DEFAULT_LIMITS, ...limits };
     this.#instances = helper ? (s) => helper.instances(s) : (s) => kittyInstances(remote, s);
+    this.#history = history;
   }
 
   async program(window: WindowInfo, signal: AbortSignal): Promise<RunningProgram | undefined> {
@@ -444,6 +455,10 @@ export class KittyIntegration implements WindowIntegration, TerminalInspector {
         const screen = await this.#remote.text(socket, pane.id, "screen", signal).catch(() => "");
         lines.push(...tail(screen, count, lineLength).map((l) => `> ${l}`));
       }
+    }
+    if (focused && this.#limits.historyCommands > 0) {
+      const top = await this.#history.topCommands(this.#limits.historyCommands).catch(() => []);
+      if (top.length > 0) lines.push(`common commands: ${top.join(", ")}`);
     }
     return lines;
   }

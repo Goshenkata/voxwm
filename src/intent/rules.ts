@@ -5,6 +5,7 @@
  */
 import { formatCombo, parseComboSequence } from "../actions/keys.ts";
 import type { Plan, Step, WindowOp } from "../actions/schema.ts";
+import type { CliToolFact } from "../apps/system.ts";
 import {
   type BrowserName,
   MAX_HISTORY_STEPS,
@@ -13,6 +14,7 @@ import {
 } from "../browser/types.ts";
 import type { Direction } from "../core/types.ts";
 import type { WindowInfo } from "../desktop/types.ts";
+import type { CommandHistory } from "../integrations/history.ts";
 import { cleanFileQuery } from "../integrations/vscode.ts";
 import { normalizeText, parseNumber } from "./normalize.ts";
 import { SHORTCUTS } from "./shortcuts.ts";
@@ -294,6 +296,26 @@ const MEDIA_RULES: readonly Rule[] = [
   },
 ];
 
+/** Single keyboard keys people sometimes say with "click" or "type" ("click enter", "type enter"). */
+const SPOKEN_KEYS: Readonly<Record<string, string>> = {
+  enter: "Return",
+  return: "Return",
+  escape: "Escape",
+  esc: "Escape",
+  backspace: "BackSpace",
+  tab: "Tab",
+  spacebar: "space",
+};
+
+function spokenKeyCombo(phrase: string, requireKeyWord: boolean): string | undefined {
+  const m = /^(?:the )?(enter|return|escape|esc|backspace|tab|spacebar)( key)?$/i.exec(
+    phrase.trim(),
+  );
+  if (!m?.[1]) return undefined;
+  if (requireKeyWord && !m[2]) return undefined;
+  return SPOKEN_KEYS[m[1].toLowerCase()];
+}
+
 const BROWSER_RULES: readonly Rule[] = [
   {
     id: "history",
@@ -425,7 +447,7 @@ const BROWSER_RULES: readonly Rule[] = [
   {
     id: "click",
     pattern: /^(?:click|tap|click on|press on) (.+)$/,
-    build: (m, u) => {
+    build: async (m, u, ctx) => {
       const target = (rawAfter(u.raw, /\b(?:click on|click|tap|press on)\b[\s,:]*/i) || m[1] || "")
         .replace(/[.!?]+$/, "")
         .trim();
@@ -436,6 +458,10 @@ const BROWSER_RULES: readonly Rule[] = [
         )
       )
         return undefined;
+      const focused = (await ctx.snapshot()).focused;
+      const inTerm = focused !== undefined && isTerminal(focused, ctx);
+      const key = spokenKeyCombo(target, !inTerm);
+      if (key) return plan(u, { action: "key", combos: [key] });
       return plan(u, { action: "click", target });
     },
   },
@@ -756,14 +782,74 @@ export const BUILTIN_RULES: readonly Rule[] = [
   {
     id: "type",
     pattern: /^(?:type|write|dictate) (.+)$/,
-    build: (_m, u) => {
+    build: async (_m, u, ctx) => {
       let text = rawAfter(u.raw, /\b(?:type|write|dictate)\b[\s,:]*/i);
       const submit = /[\s,]+and (?:press )?(?:enter|submit|send)$/i;
       const withSubmit = submit.test(text);
       text = text.replace(submit, "");
+      const { focused, windows } = await ctx.snapshot();
+      const inTerm = focused !== undefined && isTerminal(focused, ctx);
+      if (!withSubmit) {
+        const key = spokenKeyCombo(text, !inTerm);
+        if (key) return plan(u, { action: "key", combos: [key] });
+      }
+      // "Type agy in the terminal." -> type "agy" targeting the terminal instead of literally
+      // typing "agy in the terminal".
+      let window: string | undefined;
+      const inWin =
+        /\s+in\s+(?:the\s+|my\s+|this\s+)?(?:current\s+)?([a-z0-9][a-z0-9 .-]{1,24})$/i.exec(text);
+      if (inWin?.[1]) {
+        const winQuery = inWin[1].trim();
+        const match = findAppWindow(winQuery, windows, ctx.apps, { preferFocused: true });
+        if (match) {
+          text = text.slice(0, inWin.index).trim();
+          if (!match.focused) window = winQuery;
+        }
+      }
       return text
-        ? plan(u, { action: "type", text, ...(withSubmit ? { submit: true } : {}) })
+        ? plan(u, {
+            action: "type",
+            text,
+            ...(withSubmit ? { submit: true } : {}),
+            ...(window ? { window } : {}),
+          })
         : undefined;
+    },
+  },
+  {
+    id: "terminal-run",
+    pattern:
+      /^(run|start|open|launch) (?:the |a )?(.+?)(?: in (?:the |my |this )?(?:current )?terminal)?$/,
+    build: async (m, u, ctx) => {
+      const verb = m[1] ?? "";
+      const rawName = (m[2] ?? "").trim();
+      if (!rawName) return undefined;
+      const explicitTerminal = /\bin (?:the |my |this )?(?:current )?terminal$/.test(u.text);
+      const { focused, windows } = await ctx.snapshot();
+      const focusedIsTerminal = focused !== undefined && isTerminal(focused, ctx);
+      const openTerminal = focusedIsTerminal ? focused : windows.find((w) => isTerminal(w, ctx));
+      if (!openTerminal) return undefined;
+      const targetWindow = focusedIsTerminal ? {} : { window: "terminal" };
+
+      // 1. Named CLI tools from dictation targets (e.g. "Antigravity CLI" -> "agy").
+      const cliTool = ctx.cliTools?.find(
+        (t) => t.name.toLowerCase() === rawName || t.command.toLowerCase() === rawName,
+      );
+      if (cliTool) {
+        return plan(u, { action: "type", text: cliTool.command, submit: true, ...targetWindow });
+      }
+
+      // 2. Frequent shell-history commands on "run/start <cmd>" when a terminal is focused
+      // (or "in the terminal" was explicitly spoken).
+      if ((verb === "run" || verb === "start") && (focusedIsTerminal || explicitTerminal)) {
+        if (!explicitTerminal && ctx.apps.find(rawName)) return undefined;
+        const history = await ctx.commandHistory?.topCommands(40).catch(() => []);
+        const match = history?.find((cmd) => cmd.toLowerCase() === rawName);
+        if (match) {
+          return plan(u, { action: "type", text: match, submit: true, ...targetWindow });
+        }
+      }
+      return undefined;
     },
   },
   {
@@ -839,24 +925,38 @@ export function isCompound(text: string): boolean {
 export interface RuleResolverOptions {
   /** Extra or overridden spoken site names → URLs. */
   readonly sites?: Readonly<Record<string, string>>;
+  /** Named CLI tools (e.g. Antigravity CLI -> agy). */
+  readonly cliTools?: readonly CliToolFact[];
+  /** Frequent shell-history commands, for fast "run <cmd>" in a focused terminal. */
+  readonly commandHistory?: CommandHistory;
 }
 
 export class RuleResolver implements Resolver {
   readonly name = "rules";
   readonly #rules: readonly Rule[];
-  readonly #sites: Readonly<Record<string, string>> | undefined;
+  readonly #options: RuleResolverOptions | undefined;
 
   constructor(rules: readonly Rule[], options?: RuleResolverOptions) {
     this.#rules = rules;
-    this.#sites = options?.sites;
+    this.#options = options;
   }
 
   async resolve(utterance: Utterance, context: ResolveContext): Promise<Intent | undefined> {
     // Several commands, or a later round of a multi-step request: the planner's job.
     if (isCompound(utterance.text) || context.remaining || context.history?.length)
       return undefined;
-    const ctx: ResolveContext =
-      this.#sites && !context.sites ? { ...context, sites: this.#sites } : context;
+    const ctx: ResolveContext = this.#options
+      ? {
+          ...context,
+          ...(this.#options.sites && !context.sites ? { sites: this.#options.sites } : {}),
+          ...(this.#options.cliTools && !context.cliTools
+            ? { cliTools: this.#options.cliTools }
+            : {}),
+          ...(this.#options.commandHistory && !context.commandHistory
+            ? { commandHistory: this.#options.commandHistory }
+            : {}),
+        }
+      : context;
     for (const rule of this.#rules) {
       const match = rule.pattern.exec(utterance.text);
       if (!match) continue;

@@ -1,7 +1,9 @@
 import type { Plan } from "../actions/schema.ts";
 import type { AppCatalog } from "../apps/catalog.ts";
+import type { CliToolFact } from "../apps/system.ts";
 import type { BrowserServices } from "../browser/types.ts";
 import type { WindowInfo, WorkspaceInfo } from "../desktop/types.ts";
+import type { CommandHistory } from "../integrations/history.ts";
 import type { EditorServices } from "../integrations/vscode.ts";
 import type { SessionServices } from "../sessions/types.ts";
 
@@ -38,6 +40,10 @@ export interface ResolveContext {
   readonly editors?: EditorServices;
   /** Spoken site names → URLs (optional overrides merged over built-in common sites). */
   readonly sites?: Readonly<Record<string, string>>;
+  /** Named CLI tools (e.g. Antigravity CLI -> agy), for direct terminal-launch rules. */
+  readonly cliTools?: readonly CliToolFact[];
+  /** Frequent shell-history commands, for direct "run <cmd>" rules when a terminal is focused. */
+  readonly commandHistory?: CommandHistory;
   readonly signal: AbortSignal;
   /** Steps already done for this request, when the planner is asked to continue it. */
   readonly history?: readonly string[];

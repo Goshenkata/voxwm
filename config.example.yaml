@@ -7,13 +7,14 @@ whisper:
   language: en
   # Concise vocabulary/glossary hint (keep as comma-separated terms — narrative sentences can cause
   # LLM-based ASR models like Qwen3-ASR to autocomplete the prompt).
-  prompt: "Sway, workspace, Firefox, Chromium, VS Code, kitty, Alacritty, Neovim, neofetch, Ranger, Spotify, YouTube, Waybar, Claude Code, Antigravity, Ollama, Gemma, Qwen, pacman, yay, systemctl, ydotool, wtype, nvidia-smi, GitHub, TypeScript, Computer, go to workspace"
-  # Auto-append live open windows, active agent sessions, open VS Code files, and top apps.
+  prompt: "Sway, workspace, Firefox, Chromium, VS Code, kitty, Alacritty, Neovim, neofetch, fastfetch, btop, paru, agy, Ranger, Spotify, YouTube, Waybar, Claude Code, Antigravity, Ollama, Gemma, Qwen, pacman, yay, systemctl, ydotool, wtype, nvidia-smi, GitHub, TypeScript, Computer, go to workspace"
+  # Auto-append live open windows, active agent sessions, open VS Code files, terminal commands, and top apps.
   auto_context:
     enabled: true
     max_chars: 320
     max_apps: 8
     max_sessions: 8
+    max_commands: 12
   # Case-insensitive phrase fixes applied right after transcription for recurring mishearings.
   replacements:
     "code code": "Claude Code"
@@ -26,6 +27,8 @@ whisper:
     "koto workspace": "go to workspace"
     "word space": "workspace"
     "neo fetch": "neofetch"
+    "paro": "paru"
+    "a g y": "agy"
   # beam_size: 5              # whisper-server only: unset = greedy; 5 helps clean speech
   suppress_non_speech: false  # whisper-server only: true sends suppress_nst=true
   # no_speech_threshold: 0.6  # whisper-server only: optional no_speech_thold (0..1)
@@ -118,6 +121,7 @@ integrations:
     sockets: ${XDG_RUNTIME_DIR}/kitty-*
     output_lines: 10        # last lines of output under the focused terminal
     other_output_lines: 3   # … and under the other terminals
+    history_commands: 15    # frequent shell-history commands shown when terminal is focused
   vscode:
     # VS Code through the companion extension: `voxwm vscode install`, then restart VS Code.
     # Each window listens on its own private socket; voxwm lists its folder and open editors,

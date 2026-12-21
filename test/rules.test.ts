@@ -212,6 +212,52 @@ describe("browser rules", () => {
     ]);
   });
 
+  it("handles terminal CLI tools, shell history commands, enter key, and type-in-window cleanly", async () => {
+    const termFocused = [
+      windowInfo({ id: 8, app: "kitty", title: "~", focused: true }),
+      windowInfo({ id: 7, app: "firefox", title: "Mozilla Firefox", focused: false }),
+    ];
+    const termResolver = new RuleResolver(BUILTIN_RULES, {
+      cliTools: [
+        { name: "Antigravity CLI", command: "agy" },
+        { name: "Claude Code", command: "claude" },
+      ],
+      commandHistory: { topCommands: async () => ["paru", "agy", "btop", "fastfetch"] },
+    });
+    const run = async (raw: string, wins = termFocused) => {
+      const intent = await termResolver.resolve(toUtterance(raw), resolveContext(wins));
+      return intent?.kind === "plan" ? intent.plan.steps : undefined;
+    };
+
+    // Named CLI tools run directly in an open terminal instead of typing "antigravity".
+    expect(await run("Can you run the Antigravity CLI?")).toEqual([
+      { action: "type", text: "agy", submit: true },
+    ]);
+    expect(await run("Can you run the Antigravity CLI?", windows)).toEqual([
+      { action: "type", text: "agy", submit: true, window: "terminal" },
+    ]);
+
+    // Frequent shell history commands run directly when a terminal is focused or targeted.
+    expect(await run("Run paru")).toEqual([{ action: "type", text: "paru", submit: true }]);
+    expect(await run("Run paru in the current terminal.", windows)).toEqual([
+      { action: "type", text: "paru", submit: true, window: "terminal" },
+    ]);
+
+    // "Click enter" / "Type enter" in a terminal presses Return instead of vision-clicking or typing "enter".
+    expect(await run("Click enter.")).toEqual([{ action: "key", combos: ["Return"] }]);
+    expect(await run("Type enter.")).toEqual([{ action: "key", combos: ["Return"] }]);
+    // Outside a terminal, explicit "key" still presses Return while bare "click enter" keeps GUI behavior.
+    expect(await run("Click the enter key.", windows)).toEqual([
+      { action: "key", combos: ["Return"] },
+    ]);
+
+    // "Type X in the terminal." strips "in the terminal" and targets the terminal window.
+    expect(await run("Type agy in the terminal.", windows)).toEqual([
+      { action: "type", text: "agy", window: "terminal" },
+    ]);
+    expect(await run("Type hello in the terminal.")).toEqual([{ action: "type", text: "hello" }]);
+  });
+
   it("still treats workspaces as workspaces", async () =>
     expect(await steps("go to workspace 3")).toEqual([
       { action: "focus_workspace", workspace: 3 },

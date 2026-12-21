@@ -118,6 +118,40 @@ describe("DesktopSttContextProvider", () => {
     const result = await ctx.build();
     expect(result).toBe("Base prompt, Firefox, Kitty");
   });
+
+  it("injects frequent shell history commands into STT context only when a terminal is focused", async () => {
+    const commandHistory = { topCommands: async () => ["paru", "agy", "fastfetch"] };
+    const make = (focusedApp: string) =>
+      new DesktopSttContextProvider({
+        basePrompt: "Sway",
+        apps: { names: () => ["Firefox"] },
+        wm: {
+          windows: async () => [
+            {
+              id: 1,
+              app: focusedApp,
+              title: "~",
+              workspace: "1",
+              focused: true,
+              rect: { x: 0, y: 0, width: 1920, height: 1200 },
+            },
+          ],
+        },
+        sessions: { list: async () => [] },
+        commandHistory,
+        terminalApps: ["kitty", "alacritty"],
+        maxChars: 200,
+      });
+
+    const inTerm = await make("kitty").build();
+    expect(inTerm).toContain("paru");
+    expect(inTerm).toContain("agy");
+    expect(inTerm).toContain("fastfetch");
+
+    const inBrowser = await make("firefox").build();
+    expect(inBrowser).not.toContain("paru");
+    expect(inBrowser).not.toContain("fastfetch");
+  });
 });
 
 describe("ReplacingTranscriber", () => {
