@@ -60,30 +60,36 @@ export class WhisperServerTranscriber implements Transcriber {
       fetch: fetchImpl = globalThis.fetch,
     } = this.#options;
     const prompt = context ?? defaultPrompt;
-    const form = new FormData();
-    form.set(
-      "file",
-      new Blob([new Uint8Array(encodeWav(audio, SAMPLE_RATE))], { type: "audio/wav" }),
-      "audio.wav",
-    );
-    form.set("response_format", "json");
-    form.set("temperature", "0.0");
-    form.set("language", language);
-    if (prompt) form.set("prompt", prompt);
-    if (beamSize !== undefined) form.set("beam_size", String(beamSize));
-    if (suppressNonSpeech) form.set("suppress_nst", "true");
-    if (noSpeechThreshold !== undefined) form.set("no_speech_thold", String(noSpeechThreshold));
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const response = await fetchImpl(new URL("/inference", url), {
-      method: "POST",
-      body: form,
-      redirect: "error",
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    });
-    if (!response.ok) {
-      throw new Error(`whisper-server returned ${response.status}: ${await response.text()}`);
+    const wavBytes = new Uint8Array(encodeWav(audio, SAMPLE_RATE));
+    const send = async (usePrompt: string | undefined): Promise<string> => {
+      const form = new FormData();
+      form.set("file", new Blob([wavBytes], { type: "audio/wav" }), "audio.wav");
+      form.set("response_format", "json");
+      form.set("temperature", "0.0");
+      form.set("language", language);
+      if (usePrompt) form.set("prompt", usePrompt);
+      if (beamSize !== undefined) form.set("beam_size", String(beamSize));
+      if (suppressNonSpeech) form.set("suppress_nst", "true");
+      if (noSpeechThreshold !== undefined) form.set("no_speech_thold", String(noSpeechThreshold));
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const response = await fetchImpl(new URL("/inference", url), {
+        method: "POST",
+        body: form,
+        redirect: "error",
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      if (!response.ok) {
+        throw new Error(`whisper-server returned ${response.status}: ${await response.text()}`);
+      }
+      return Reply.parse(await response.json()).text.trim();
+    };
+    const text = await send(prompt);
+    if (prompt && isPromptEcho(text, prompt)) {
+      // LLM-ASR models can autocomplete a prompt when speech starts like a prompt term: retry once
+      // without the prompt so real commands aren't dropped while silence still resolves to empty.
+      const fallback = await send(undefined);
+      return isPromptEcho(fallback, prompt) ? "" : fallback;
     }
-    const text = Reply.parse(await response.json()).text.trim();
-    return prompt && isPromptEcho(text, prompt) ? "" : text;
+    return text;
   }
 }

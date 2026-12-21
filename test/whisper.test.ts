@@ -99,4 +99,32 @@ describe("WhisperServerTranscriber", () => {
     });
     expect(await transcriber.transcribe(sample)).toBe("");
   });
+
+  it("retries without prompt when a prompt echo happens on real speech", async () => {
+    const prompt = "Sway, workspace, Firefox, Chromium, VS Code, kitty, Antigravity, Ollama, Gemma";
+    const promptsSent: (FormDataEntryValue | null)[] = [];
+    let call = 0;
+    const fetchImpl: typeof globalThis.fetch = async (_input, init) => {
+      const form = init?.body as FormData;
+      promptsSent.push(form.get("prompt"));
+      call++;
+      const text =
+        call === 1
+          ? "Sway, workspace, Firefox, Chromium, VS Code, kitty, Antigravity."
+          : "Close this video.";
+      return new Response(JSON.stringify({ text }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const transcriber = new WhisperServerTranscriber({
+      url: "http://127.0.0.1:8178",
+      language: "en",
+      prompt,
+      timeoutMs: 5_000,
+      fetch: fetchImpl,
+    });
+    expect(await transcriber.transcribe(sample)).toBe("Close this video.");
+    expect(promptsSent).toEqual([prompt, null]);
+  });
 });
