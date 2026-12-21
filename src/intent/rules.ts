@@ -17,7 +17,7 @@ import { cleanFileQuery } from "../integrations/vscode.ts";
 import { normalizeText, parseNumber } from "./normalize.ts";
 import { SHORTCUTS } from "./shortcuts.ts";
 import type { ControlCommand, Intent, ResolveContext, Resolver, Utterance } from "./types.ts";
-import { findAppWindow } from "./windows.ts";
+import { findAppWindow, hasWindowQualifier, parseWindowQuery } from "./windows.ts";
 
 type Build = (
   match: RegExpExecArray,
@@ -72,6 +72,7 @@ async function windowTarget(
   if (!match) return undefined;
   // A terminal's title is the program running in it: "quit vim" means vim, not the terminal.
   if (!programsInside && isTerminal(match, ctx) && !names(words, match, ctx)) return undefined;
+  if (hasWindowQualifier(words)) return { window: words.trim() };
   return match.focused ? {} : { window: match.app || match.title };
 }
 
@@ -82,7 +83,8 @@ function isTerminal(window: WindowInfo, ctx: ResolveContext): boolean {
 /** Whether the words name the window's app itself ("kitty", "the terminal"), not its title. */
 function names(words: string, window: WindowInfo, ctx: ResolveContext): boolean {
   const app = window.app.toLowerCase();
-  const said = words.replace(/^(?:the|my|a)\s+/, "").replace(/\s+(?:window|app)$/, "");
+  const said = parseWindowQuery(words).base;
+  if (!said) return true;
   return said === app || ctx.apps.windowNames(said).includes(app);
 }
 
@@ -708,10 +710,11 @@ export const BUILTIN_RULES: readonly Rule[] = [
     id: "focus-window",
     pattern: /^(?:focus|switch to|go to|show|bring up) (.+)$/,
     build: async (m, u, ctx) => {
-      const window = findAppWindow(m[1] ?? "", (await ctx.snapshot()).windows, ctx.apps);
-      return window
-        ? plan(u, { action: "focus_window", query: window.app || window.title })
-        : undefined;
+      const words = m[1] ?? "";
+      const window = findAppWindow(words, (await ctx.snapshot()).windows, ctx.apps);
+      if (!window) return undefined;
+      const query = hasWindowQualifier(words) ? words.trim() : window.app || window.title;
+      return plan(u, { action: "focus_window", query });
     },
   },
 ];

@@ -135,6 +135,13 @@ async function targetId(query: string | undefined, c: ActionContext): Promise<nu
   return window.id;
 }
 
+/** The window of a connected browser to focus when opening a tab or search from another app. */
+function findBrowserWindow(name: BrowserName, snapshot: DesktopSnapshot): WindowInfo | undefined {
+  const matches = snapshot.windows.filter((w) => browserOfApp(w.app) === name);
+  const current = snapshot.focused?.workspace;
+  return matches.find((w) => w.workspace === current) ?? matches[0];
+}
+
 /** The browser in front, if its page can be controlled; page elements by number need it. */
 async function pageBrowser(c: ActionContext): Promise<BrowserName> {
   const focused = (await c.snapshot()).focused;
@@ -310,10 +317,19 @@ export const actionHandlers: ActionHandlers = {
 
   type: {
     describe: (s) =>
-      `type "${s.text.length > 40 ? `${s.text.slice(0, 40)}…` : s.text}"${s.ref === undefined ? "" : ` into [${s.ref}]`}${s.submit ? " + Enter" : ""}`,
+      `type "${s.text.length > 40 ? `${s.text.slice(0, 40)}…` : s.text}"${s.ref === undefined ? "" : ` into [${s.ref}]`}${s.window ? ` in ${s.window}` : ""}${s.submit ? " + Enter" : ""}`,
     risk: (s, context) =>
       s.submit && (context.origin === "planner" || inTerminal(context)) ? "confirm" : "safe",
     run: async (s, c) => {
+      if (s.window !== undefined) {
+        const id = await targetId(s.window, c);
+        if (id !== undefined) {
+          const focused = (await c.snapshot()).focused;
+          if (focused?.id !== id) {
+            await c.desktop.wm.command(wmCommands.focusWindow(id), c.signal);
+          }
+        }
+      }
       if (s.ref !== undefined) await actOnPage(c, { kind: "fill", ref: s.ref, text: s.text });
       else await c.desktop.keyboard.type(s.text, c.signal);
       if (s.submit) await c.desktop.keyboard.press([{ modifiers: [], key: "Return" }], c.signal);
@@ -510,6 +526,10 @@ export const actionHandlers: ActionHandlers = {
       const inBrowser =
         snapshot.focused !== undefined && browserOfApp(snapshot.focused.app) === name;
       await c.browser.tabs.open(name, url, s.new_tab ?? !inBrowser, c.signal);
+      if (!inBrowser) {
+        const win = findBrowserWindow(name, snapshot);
+        if (win) await c.desktop.wm.command(wmCommands.focusWindow(win.id), c.signal);
+      }
     },
   },
 
@@ -517,9 +537,16 @@ export const actionHandlers: ActionHandlers = {
     describe: (s) => `search "${s.query}"`,
     risk: safe,
     run: async (s, c) => {
-      const name = await pickBrowser(c.browser, await c.snapshot(), c.signal);
+      const snapshot = await c.snapshot();
+      const name = await pickBrowser(c.browser, snapshot, c.signal);
       if (!name) throw new Error("no browser is connected to voxwm");
+      const inBrowser =
+        snapshot.focused !== undefined && browserOfApp(snapshot.focused.app) === name;
       await c.browser.tabs.search(name, s.query, c.signal);
+      if (!inBrowser) {
+        const win = findBrowserWindow(name, snapshot);
+        if (win) await c.desktop.wm.command(wmCommands.focusWindow(win.id), c.signal);
+      }
     },
   },
 

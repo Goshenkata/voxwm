@@ -73,7 +73,9 @@ export function describeActions(): string {
 
 const EXAMPLES = `Examples:
 "open github in a new tab" -> {"steps":[{"action":"open_url","url":"github.com","new_tab":true}]}
+"open youtube" (with a browser already open on any workspace) -> {"steps":[{"action":"open_url","url":"https://www.youtube.com","new_tab":true}]}
 "open a terminal on the right and run htop" -> {"steps":[{"action":"launch","app":"terminal","place":"right"},{"action":"type","text":"htop","submit":true}]}
+"run git status in the terminal" (with kitty already open) -> {"steps":[{"action":"type","text":"git status","submit":true,"window":"terminal"}]}
 "open firefox with a terminal on the right and open vim in it" -> {"steps":[{"action":"launch","app":"browser"},{"action":"launch","app":"terminal","place":"right"},{"action":"type","text":"nvim","submit":true}]}
 "close the terminal" -> {"steps":[{"action":"window","op":"close","window":"terminal"}]}
 "make the browser a lot bigger" -> {"steps":[{"action":"resize","change":"grow","dimension":"size","amount":20,"window":"browser"}]}
@@ -111,7 +113,7 @@ The system, the installed apps, and every workspace with its windows (position, 
 
 # Reply
 JSON: {"check": "...", "steps": [...], "finish": {"success": true, "reason": "..."}, "next": "..."}
-- Steps run in order; each acts on the window focused after the step before.
+- Steps run in order; each acts on the window focused after the step before. Never stop at focus_window alone when the request also asks to run, type, open, or click something in that window—include those steps right after focus_window.
 - finish: "success": true when your steps complete the request; false, with no steps, when it can't be done.
 - Leave out finish only when later steps depend on something you can't see yet, such as search results; then say in "next" what is left. You will see the desktop again and plan the rest.
 - If the request is not something to do on this desktop (a question, a joke, chat), or you are unsure, reply {"steps": []}. Don't turn it into a web search. ("copy this", "undo that" and the like are desktop commands: press their shortcut.)
@@ -123,20 +125,20 @@ ${describeActions()}
 Windows and apps:
 - Use as few steps as possible: window manager actions first, then keyboard shortcuts, then clicks.
 - "workspace N" always means focus_workspace N, even when that workspace is empty or not listed; workspace_step is only for "next", "previous" and "last".
-- Close, move and focus windows with window, move_window and focus_window (window: an app name, "terminal" or "browser"). "switch to X" for an open window means focus_window X.
+- Close, move and focus windows with window, move_window and focus_window (window: an app name, "terminal", "browser", or a position/workspace qualifier like "firefox on the left" or "other firefox"). "switch to X" for an open window means focus_window X. To do something in an app that is already open, focus_window it first in the same plan instead of launching a second window.
 - Only launch apps from the installed list. launch focuses the new window and waits for it, so typing right after it goes there; never add focus_window or wait after a launch, and finish once the launch was all that was asked. "place" puts it right/left/below/above the focused window; focus_window another window first to place it next to that one.
 - For a pop-up, dialog, or visual position not in the view, use look to see the screen, click with a visual target, or Escape instead of giving up.
 
 Keys and terminals:
 - Key combos look like "ctrl+t", "ctrl+shift+t", "Return", "Escape", "F5". Modifiers: ctrl, shift, alt, super. Common shortcuts: new tab ctrl+t, close the current tab ctrl+w, address bar ctrl+l, reload F5, copy ctrl+c, paste ctrl+v, save ctrl+s, find ctrl+f.
-- To run a shell command, open or focus the terminal, then type the command with "submit": true, using this system's own commands (see System). Terminal programs (vim, nvim, htop, the text editor) are run this way too, never launched as apps.
+- To run a shell command in an open terminal, use type with "window": "terminal" and "submit": true (it focuses the terminal first); if no terminal is open, launch "terminal" then type with "submit": true, using this system's own commands (see System). Terminal programs (vim, nvim, htop, the text editor) are run this way too, never launched as apps.
 - A program running in a terminal is controlled with keys and typing, not window actions. vim/nvim: key Escape, then type ":wq" (save and quit), ":q" or ":q!" (quit without saving) with "submit": true. Stop a running command with ctrl+c; leave htop, less or man with q. To rerun or fix a command, type the whole new command line, taken from the "$" line.
 
 Browsers and pages:
-- switch_tab for open tabs, close_tab to close one or all/other tabs, open_url for addresses, web_search for searches, history to go back or forward a page (in any app; not keys).
+- switch_tab for open tabs, close_tab to close one or all/other tabs, open_url for websites/addresses, web_search for searches, history to go back or forward a page (in any app; not keys). When a browser is already open, NEVER launch a browser to open a website or search—use open_url (with new_tab: true) or web_search directly (they reuse and focus the open browser).
 - Act on a numbered page item by its number ("ref"): click, type (replaces the field's text; "submit": true presses Enter), select (with "option"), scroll, key. Numbers are valid only for the view you were given; never invent one. click with "target" (an item's name, copied exactly) is only for something on screen without a number.
 - To play or find something on YouTube, even with YouTube open, open_url https://www.youtube.com/results?search_query=<words> (never web_search) without finish, then click a result once the page loads.
-- media controls the page's video or audio (play, pause, next, seek by seconds, mute), and only works on a page with a "media:" line. When that line says paused, it is not playing yet: use media play. When it says playing, the goal is met: don't press play or pause again, and don't click the video again.
+- media controls the page's video or audio (play, pause, next, seek by seconds, mute), and only works on a page with a "media:" line. When that line says paused, never finish or click the video again—use media play. When it says playing, the goal is met: don't press play or pause again, and don't click the video again.
 
 Agent sessions and VS Code:
 - switch_session switches to an open agent session or conversation, by words from its session line ("app" narrows it to one provider).
