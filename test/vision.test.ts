@@ -7,10 +7,11 @@ import {
   DesktopScreenSnapshotter,
   DisabledLocator,
   type LocateEvent,
+  locateRegion,
   OllamaVisionLocator,
   toScreen,
 } from "../src/vision/locator.ts";
-import { fakeApps, fakeBrowser, fakeDesktop } from "./helpers.ts";
+import { fakeApps, fakeBrowser, fakeDesktop, windowInfo } from "./helpers.ts";
 
 const signal = () => new AbortController().signal;
 
@@ -20,6 +21,49 @@ describe("toScreen", () => {
       x: 1060,
       y: 350,
     });
+  });
+});
+
+describe("locateRegion", () => {
+  const output = { x: 0, y: 0, width: 1920, height: 1200 };
+
+  it("excludes desktop status bars by cropping to focused-workspace windows", () => {
+    const windows = [
+      windowInfo({
+        id: 1,
+        app: "firefox",
+        workspace: "1",
+        focused: true,
+        rect: { x: 0, y: 54, width: 1920, height: 1146 },
+      }),
+      windowInfo({
+        id: 2,
+        app: "kitty",
+        workspace: "2",
+        focused: false,
+        rect: { x: 0, y: 0, width: 1920, height: 1200 },
+      }),
+    ];
+    expect(locateRegion(output, windows, "Messages")).toEqual({
+      x: 0,
+      y: 54,
+      width: 1920,
+      height: 1146,
+    });
+  });
+
+  it("includes full output when explicitly targeting the status bar or on an empty workspace", () => {
+    const windows = [
+      windowInfo({
+        id: 1,
+        app: "firefox",
+        workspace: "1",
+        focused: true,
+        rect: { x: 0, y: 54, width: 1920, height: 1146 },
+      }),
+    ];
+    expect(locateRegion(output, windows, "the battery icon")).toEqual(output);
+    expect(locateRegion(output, [], "Messages")).toEqual(output);
   });
 });
 
