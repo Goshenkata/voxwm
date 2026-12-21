@@ -355,16 +355,20 @@ export const actionHandlers: ActionHandlers = {
         }
       }
       const target = s.target ?? "";
+      let gated = s.ref !== undefined;
       if (pageReady && !s.double && !s.button) {
         // Page control: find the element by its name, no screenshot needed.
-        if (s.ref === undefined) await c.gate(`click "${target}"?`);
+        if (!gated) {
+          await c.gate(`click "${target}"?`);
+          gated = true;
+        }
         if (await c.browser.page.click(browser, target, c.signal)) return;
       }
       const point = await c.locator.locate(target, c.signal);
       if (!point) throw new Error(`couldn't find "${target}" on screen`);
       // Move first, so the user sees where the click would land before confirming it.
       await c.desktop.pointer.moveTo(point, c.signal);
-      await c.gate(`click ${target} here?`);
+      if (!gated) await c.gate(`click ${target} here?`);
       await c.desktop.pointer.click(s.button ?? "left", s.double ? 2 : 1, c.signal);
     },
   },
@@ -588,6 +592,12 @@ export const actionHandlers: ActionHandlers = {
       if (s.op === "seek") throw new Error("there is no video or audio to seek in");
       await c.desktop.keyboard.press([{ modifiers: [], key: SYSTEM_MEDIA_KEYS[s.op] }], c.signal);
     },
+  },
+
+  look: {
+    describe: () => "look at screen",
+    risk: safe,
+    run: async () => {},
   },
 
   wait: {

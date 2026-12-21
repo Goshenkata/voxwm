@@ -301,6 +301,10 @@ export const SelectOption = z
   })
   .describe("Choose an option in a page's select (dropdown) by the select's number.");
 
+export const Look = z
+  .object({ action: z.literal("look") })
+  .describe("Take a screenshot of the screen to see pop-ups, overlays, or unlabeled items.");
+
 export const Wait = z
   .object({ action: z.literal("wait"), ms: z.number().int().min(50).max(5000) })
   .describe("Wait, e.g. for a dialog to settle. Not needed after launch, which waits by itself.");
@@ -320,6 +324,7 @@ export const StepSchema = z.discriminatedUnion("action", [
   Scroll,
   Click,
   SelectOption,
+  Look,
   Wait,
   ShowWindows,
   SwitchTab,

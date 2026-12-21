@@ -258,5 +258,23 @@ describe.skipIf(!CHROMIUM)("page refs in a real browser", () => {
       });
       expect(await ff({ op: "click", target: "Back to top" })).toBe("Back to top");
     });
+    it("deduplicates same-href thumbnail duration links and skips ancestor-hidden controls in parity", async () => {
+      await page.setContent(`<!doctype html><body style="margin:0">
+        <div style="opacity:0"><button>Watch later</button></div>
+        <div style="position:relative">
+          <a href="/watch?v=nightcore1" style="display:block;width:320px;height:180px">3:12</a>
+          <a href="/watch?v=nightcore1" style="display:block">Nightcore - Rockefeller Street (Official Audio)</a>
+          <a href="/watch?v=lofi2" style="display:block;width:320px;height:180px">LIVE</a>
+          <a href="/watch?v=lofi2" style="display:block">Lofi Hip Hop Radio - Beats to Relax/Study to</a>
+        </div>
+      </body>`);
+      const cdp = await view();
+      const ffLines = await ffView();
+      expect(ffLines).toEqual(cdp);
+      expect(cdp).toEqual([
+        '[1] link "Nightcore - Rockefeller Street (Official Audio)"',
+        '[2] link "Lofi Hip Hop Radio - Beats to Relax/Study to"',
+      ]);
+    });
   });
 });

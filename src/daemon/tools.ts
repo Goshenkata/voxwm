@@ -186,5 +186,17 @@ export async function doctor(): Promise<boolean> {
       check(false, `${name}: Ollama at ${url}`, "is it running?");
     }
   }
+  if (
+    config.planner.enabled &&
+    config.vision.enabled &&
+    config.planner.model === config.vision.model &&
+    config.planner.num_ctx !== config.vision.num_ctx
+  ) {
+    check(
+      false,
+      `planner and vision share ${config.planner.model} with different num_ctx (${config.planner.num_ctx ?? "default"} vs ${config.vision.num_ctx ?? "default"})`,
+      "set matching num_ctx on planner and vision in config.yaml to avoid Ollama model reloads",
+    );
+  }
   return healthy;
 }

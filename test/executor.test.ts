@@ -231,12 +231,18 @@ describe("Executor", () => {
     );
   });
 
-  it("falls back to vision when the page has no such element", async () => {
+  it("falls back to vision when the page has no such element, gating only once", async () => {
     const { run, calls } = setup({
       page: { handles: () => true, click: async () => false },
     });
     await run("rule", { action: "click", target: "Sign in" });
     expect(calls).toEqual(["move: 10,20", "click: left x1"]);
+
+    const planned = setup({
+      page: { handles: () => true, click: async () => false },
+    });
+    await planned.run("planner", { action: "click", target: "Sign in" });
+    expect(planned.calls).toEqual(['asked: click "Sign in"?', "move: 10,20", "click: left x1"]);
   });
 
   it("fails clearly when the target is not on screen", async () => {

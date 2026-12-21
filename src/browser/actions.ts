@@ -119,12 +119,13 @@ export async function focusedPageElements(
   desktop: Desktop,
   browser: BrowserServices,
   signal: AbortSignal,
+  limit?: number,
 ): Promise<readonly string[] | undefined> {
   const windows = await desktop.wm.windows(signal);
   const focused = windows.find((w) => w.focused);
   const name = focused ? browserOfApp(focused.app) : undefined;
   if (!name || !browser.page.handles(name)) return undefined;
-  return browser.page.elements(name, signal).catch(() => undefined);
+  return browser.page.elements(name, signal, limit).catch(() => undefined);
 }
 
 const same = (a: readonly string[], b: readonly string[]) =>
@@ -146,14 +147,21 @@ export async function waitForPageChange(
     minMs = 1_200,
     pollMs = 400,
     stableReads = 3,
-  }: { timeoutMs?: number; minMs?: number; pollMs?: number; stableReads?: number } = {},
+    limit,
+  }: {
+    timeoutMs?: number;
+    minMs?: number;
+    pollMs?: number;
+    stableReads?: number;
+    limit?: number;
+  } = {},
 ): Promise<void> {
   const started = performance.now();
   let last: readonly string[] | undefined;
   let agreeing = 0;
   while (performance.now() - started < timeoutMs) {
     await pauseUnless(pollMs, signal);
-    const now = await focusedPageElements(desktop, browser, signal);
+    const now = await focusedPageElements(desktop, browser, signal, limit);
     if (now === undefined) return; // no page in front: nothing to wait for
     agreeing = last !== undefined && same(now, last) ? agreeing + 1 : 1;
     last = now;

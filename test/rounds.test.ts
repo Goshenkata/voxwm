@@ -298,11 +298,37 @@ describe("the round loop", () => {
       ],
     });
     const first = plan({ steps: [click("video")], finish: { success: true, reason: "x" } });
-    const result = await run(first, deps);
+    const result = await run(first, {
+      ...deps,
+      captureScreen: async () => "BASE64_RETRY",
+    });
     expect(result.outcome).toBe("done");
     expect(contexts[0]?.history).toEqual(["did: click video; failed: couldn't find it"]);
     expect(contexts[0]?.verify).toBeUndefined(); // a failed finish is no finish
+    expect(contexts[0]?.screenImage).toBe("BASE64_RETRY");
     expect(ran).toEqual(["click video"]);
+  });
+
+  it("attaches a screenshot immediately after a look step without waiting for a page change", async () => {
+    const waits: unknown[] = [];
+    const { deps, contexts, ran } = setup({
+      replies: [
+        { steps: [click("Dismiss")], finish: { success: true, reason: "closed popup" } },
+        { steps: [], finish: { success: true, reason: "closed popup" } },
+      ],
+    });
+    const first = plan({ steps: [{ action: "look" }], next: "close popup" }, false);
+    const result = await run(first, {
+      ...deps,
+      captureScreen: async () => "BASE64_LOOK",
+      waitForPage: async (...args) => void waits.push(args[4]),
+    });
+    expect(result.outcome).toBe("done");
+    expect(contexts[0]?.screenImage).toBe("BASE64_LOOK");
+    expect(contexts[0]?.verify).toBeUndefined();
+    expect(ran).toEqual(["look", "click Dismiss"]);
+    // Only waited after clicking Dismiss (verify), NOT after the pure `look` round.
+    expect(waits).toEqual([{ timeoutMs: 3_000 }]);
   });
 
   it("gives up after failed rounds in a row", async () => {

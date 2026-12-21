@@ -319,6 +319,9 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
 
 const DEFAULT_PICKER_KEY: KeyCombo = parseCombo("ctrl+k") ?? { modifiers: ["ctrl"], key: "k" };
 const RETURN_KEY: KeyCombo = { modifiers: [], key: "Return" };
+const ESCAPE_KEY: KeyCombo = { modifiers: [], key: "Escape" };
+const VERIFY_POLL_MS = 100;
+const RETRY_DISMISS_DELAY_MS = 200;
 
 export interface AntigravityDesktopOptions {
   readonly apps?: readonly string[];
@@ -327,6 +330,7 @@ export interface AntigravityDesktopOptions {
   readonly focusDelayMs?: number;
   readonly pickerDelayMs?: number;
   readonly pickerSubmitDelayMs?: number;
+  readonly verifyTimeoutMs?: number;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
@@ -352,6 +356,7 @@ export class AntigravityDesktopProvider implements SessionProvider {
   readonly #focusDelayMs: number;
   readonly #pickerDelayMs: number;
   readonly #pickerSubmitDelayMs: number;
+  readonly #verifyTimeoutMs: number;
   readonly #sleep: (ms: number, signal: AbortSignal) => Promise<void>;
 
   constructor(source: AntigravityConversationSource, options: AntigravityDesktopOptions = {}) {
@@ -360,8 +365,9 @@ export class AntigravityDesktopProvider implements SessionProvider {
     this.#limit = options.limit ?? 8;
     this.#pickerKey = options.pickerKey ?? DEFAULT_PICKER_KEY;
     this.#focusDelayMs = options.focusDelayMs ?? 100;
-    this.#pickerDelayMs = options.pickerDelayMs ?? 250;
-    this.#pickerSubmitDelayMs = options.pickerSubmitDelayMs ?? 150;
+    this.#pickerDelayMs = options.pickerDelayMs ?? 400;
+    this.#pickerSubmitDelayMs = options.pickerSubmitDelayMs ?? 450;
+    this.#verifyTimeoutMs = options.verifyTimeoutMs ?? 1_500;
     this.#sleep = options.sleep ?? defaultSleep;
   }
 
@@ -395,6 +401,45 @@ export class AntigravityDesktopProvider implements SessionProvider {
     });
   }
 
+  async #drivePicker(
+    title: string,
+    context: SessionFocusContext,
+    pickerDelayMs: number,
+    submitDelayMs: number,
+  ): Promise<void> {
+    await context.desktop.keyboard.press([this.#pickerKey], context.signal);
+    if (pickerDelayMs > 0) {
+      await this.#sleep(pickerDelayMs, context.signal);
+    }
+    await context.desktop.keyboard.type(title, context.signal);
+    if (submitDelayMs > 0) {
+      await this.#sleep(submitDelayMs, context.signal);
+    }
+    await context.desktop.keyboard.press([RETURN_KEY], context.signal);
+  }
+
+  async #verifyTitle(
+    windowId: number,
+    expectedTitle: string,
+    context: SessionFocusContext,
+  ): Promise<{ readonly matched: boolean; readonly title: string }> {
+    const deadline = performance.now() + this.#verifyTimeoutMs;
+    const maxChecks = Math.max(1, Math.ceil(this.#verifyTimeoutMs / VERIFY_POLL_MS) + 1);
+    let lastTitle = "";
+    for (let check = 0; check < maxChecks; check++) {
+      const windows = await context.desktop.wm.windows(context.signal);
+      const current =
+        windows.find((w) => w.id === windowId) ?? findAntigravityWindow(windows, this.#apps);
+      lastTitle = current?.title ?? "";
+      if (current && matchesTruncatedWindowTitle(current.title, expectedTitle)) {
+        return { matched: true, title: lastTitle };
+      }
+      if (check + 1 >= maxChecks || performance.now() >= deadline) break;
+      await this.#sleep(VERIFY_POLL_MS, context.signal);
+    }
+    return { matched: false, title: lastTitle };
+  }
+
   async focus(session: AgentSession, context: SessionFocusContext): Promise<void> {
     const win = findAntigravityWindow(context.windows, this.#apps);
     if (!win) throw new Error(`Antigravity window not found for "${session.title}"`);
@@ -407,14 +452,28 @@ export class AntigravityDesktopProvider implements SessionProvider {
     if (!wasFocused && this.#focusDelayMs > 0) {
       await this.#sleep(this.#focusDelayMs, context.signal);
     }
-    await context.desktop.keyboard.press([this.#pickerKey], context.signal);
-    if (this.#pickerDelayMs > 0) {
-      await this.#sleep(this.#pickerDelayMs, context.signal);
-    }
-    await context.desktop.keyboard.type(session.title, context.signal);
-    if (this.#pickerSubmitDelayMs > 0) {
-      await this.#sleep(this.#pickerSubmitDelayMs, context.signal);
-    }
-    await context.desktop.keyboard.press([RETURN_KEY], context.signal);
+
+    await this.#drivePicker(session.title, context, this.#pickerDelayMs, this.#pickerSubmitDelayMs);
+    if (this.#verifyTimeoutMs <= 0) return;
+
+    const firstCheck = await this.#verifyTitle(win.id, session.title, context);
+    if (firstCheck.matched) return;
+
+    // Picker may have raced with focus or search RPC: dismiss any open modal and retry once.
+    await context.desktop.keyboard.press([ESCAPE_KEY], context.signal);
+    await this.#sleep(RETRY_DISMISS_DELAY_MS, context.signal);
+    await this.#drivePicker(
+      session.title,
+      context,
+      this.#pickerDelayMs + 150,
+      this.#pickerSubmitDelayMs + 200,
+    );
+
+    const retryCheck = await this.#verifyTitle(win.id, session.title, context);
+    if (retryCheck.matched) return;
+
+    await context.desktop.keyboard.press([ESCAPE_KEY], context.signal);
+    const shown = retryCheck.title ? ` (still showing "${retryCheck.title}")` : "";
+    throw new Error(`Antigravity did not switch to "${session.title}"${shown}`);
   }
 }

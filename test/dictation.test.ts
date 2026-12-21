@@ -160,6 +160,7 @@ describe("hand-off", () => {
       "key: ctrl+shift+d",
       "wait: 600",
       "key: ctrl+a BackSpace",
+      "wait: 100",
     ]);
   });
 

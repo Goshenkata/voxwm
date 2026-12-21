@@ -101,6 +101,9 @@ function tagElements({ limit, attribute }: { limit: number; attribute: string })
   const shown = (el: Element) => {
     const box = el.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return false;
+    if (typeof el.checkVisibility === "function") {
+      if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    }
     const style = getComputedStyle(el);
     return style.visibility !== "hidden" && style.display !== "none" && style.opacity !== "0";
   };
@@ -164,12 +167,43 @@ function tagElements({ limit, attribute }: { limit: number; attribute: string })
     ...rows.flatMap((row) => row.sort((a, b) => a.top.left - b.top.left)),
     ...items.filter((i) => !i.visible),
   ];
+  const isBadge = (text: string) =>
+    /^(?:\d+:\d+(?::\d+)?|live|shorts|now playing|keep hovering to play)$/i.test(text);
+  const linkHref = (el: Element) => {
+    if (el.tagName !== "A") return "";
+    const raw = el.getAttribute("href");
+    if (!raw || raw.startsWith("#") || raw.startsWith("javascript:")) return "";
+    try {
+      return new URL(raw, location.href).href;
+    } catch {
+      return raw;
+    }
+  };
+  const candidates = ordered
+    .map(({ el }) => ({
+      el,
+      name: nameOf(el).slice(0, 80),
+      value: clean(fieldValue(el)).slice(0, 60),
+      href: linkHref(el),
+    }))
+    .filter((c) => c.name || c.value);
+  const bestForHref = new Map<string, string>();
+  for (const { href, name } of candidates) {
+    if (!href || !name) continue;
+    const prev = bestForHref.get(href);
+    if (!prev || (isBadge(prev) && !isBadge(name)) || (!isBadge(name) && name.length > prev.length))
+      bestForHref.set(href, name);
+  }
   const out: PageElement[] = [];
   const keep = new Set<Element>();
-  for (const { el } of ordered) {
-    const name = nameOf(el).slice(0, 60);
-    const value = clean(fieldValue(el)).slice(0, 60);
-    if (!name && !value) continue;
+  const seenHrefs = new Set<string>();
+  for (const { el, name, value, href } of candidates) {
+    if (href) {
+      if (seenHrefs.has(href)) continue;
+      const best = bestForHref.get(href);
+      if (best && !isBadge(best) && isBadge(name)) continue;
+      seenHrefs.add(href);
+    }
     const ref = out.length + 1;
     // Only touch the page where the number changed, so repeated views don't churn the DOM.
     if (el.getAttribute(attribute) !== String(ref)) el.setAttribute(attribute, String(ref));

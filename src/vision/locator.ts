@@ -9,7 +9,12 @@ export interface ElementLocator {
   locate(target: string, signal: AbortSignal): Promise<Point | undefined>;
 }
 
-/** Qwen-VL models point in coordinates normalised to 0..1000 across the image. */
+/** Captures the focused monitor as a base64-encoded image for multimodal planner rounds. */
+export interface ScreenSnapshotter {
+  capture(signal: AbortSignal): Promise<string>;
+}
+
+/** Coordinates normalized to 0..1000 across the image, origin at the top left. */
 const Located = z.object({
   found: z.boolean(),
   x: z.number().int().min(0).max(1000),
@@ -22,8 +27,23 @@ export function toScreen(rect: Rect, x: number, y: number): Point {
 
 export interface VisionOptions {
   readonly model: string;
+  readonly think?: boolean | undefined;
   readonly contextLength?: number | undefined;
   readonly timeoutMs: number;
+}
+
+export class DesktopScreenSnapshotter implements ScreenSnapshotter {
+  readonly #desktop: Desktop;
+
+  constructor(desktop: Desktop) {
+    this.#desktop = desktop;
+  }
+
+  async capture(signal: AbortSignal): Promise<string> {
+    const output = await this.#desktop.wm.focusedOutput(signal);
+    const png = await this.#desktop.screen.capture(output.rect, signal);
+    return png.toString("base64");
+  }
 }
 
 export class OllamaVisionLocator implements ElementLocator {
@@ -42,14 +62,15 @@ export class OllamaVisionLocator implements ElementLocator {
     const png = await this.#desktop.screen.capture(output.rect, signal);
     const answer = await this.#ollama.structured(Located, {
       model: this.#options.model,
+      think: this.#options.think,
       contextLength: this.#options.contextLength,
       timeoutMs: this.#options.timeoutMs,
       signal,
-      maxTokens: 60,
+      maxTokens: 128,
       messages: [
         {
           role: "user",
-          content: `Find the center of: ${target}. Reply with JSON {"found": true, "x": ..., "y": ...} using coordinates normalized from 0 to 1000 with the origin at the top left, or {"found": false, "x": 0, "y": 0} if it is not visible.`,
+          content: `Find the center of: ${target}. Reply with JSON {"found": true, "x": ..., "y": ...} using coordinates normalized from 0 to 1000 with the origin at the top left (x horizontal, y vertical), or {"found": false, "x": 0, "y": 0} if it is not visible.`,
           images: [png.toString("base64")],
         },
       ],

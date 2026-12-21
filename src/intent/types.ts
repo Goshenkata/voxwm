@@ -45,6 +45,8 @@ export interface ResolveContext {
   readonly view?: string;
   /** The planner said it was done, but its last steps' effect couldn't be seen yet: check it. */
   readonly verify?: boolean;
+  /** Base64 screenshot of the focused monitor, attached when the planner asked to look or after a failure. */
+  readonly screenImage?: string;
 }
 
 /** Turns an utterance into an intent, or returns undefined to let the next resolver try. */
