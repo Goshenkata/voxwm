@@ -192,6 +192,7 @@ export class VoxDaemon implements ControlTarget {
     this.#stream = stream;
     this.#listening = this.#listen(stream);
     this.#deps.log.info("listening");
+    void this.#deps.transcriber.warmup?.().catch(() => {});
     this.#settle();
   }
 

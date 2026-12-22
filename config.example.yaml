@@ -32,7 +32,7 @@ whisper:
   # beam_size: 5              # whisper-server only: unset = greedy; 5 helps clean speech
   suppress_non_speech: false  # whisper-server only: true sends suppress_nst=true
   # no_speech_threshold: 0.6  # whisper-server only: optional no_speech_thold (0..1)
-  timeout_ms: 15000
+  timeout_ms: 30000
 
 # Ollama, used by the planner and for finding things on screen.
 ollama:

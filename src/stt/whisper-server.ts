@@ -43,6 +43,16 @@ export class WhisperServerTranscriber implements Transcriber {
     this.#options = options;
   }
 
+  async warmup(signal?: AbortSignal): Promise<void> {
+    const { url, timeoutMs, fetch: fetchImpl = globalThis.fetch } = this.#options;
+    const timeout = AbortSignal.timeout(timeoutMs);
+    await fetchImpl(new URL("/warmup", url), {
+      method: "POST",
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    }).catch(() => {});
+  }
+
   async transcribe(
     audio: Float32Array,
     options?: AbortSignal | TranscribeOptions,

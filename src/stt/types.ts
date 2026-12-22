@@ -7,4 +7,6 @@ export interface TranscribeOptions {
 export interface Transcriber {
   /** Text for one utterance of 16 kHz mono audio. */
   transcribe(audio: Float32Array, options?: AbortSignal | TranscribeOptions): Promise<string>;
+  /** Optional hint that speech may arrive soon (e.g. preload an idle-offloaded STT server). */
+  warmup?(signal?: AbortSignal): Promise<void>;
 }
