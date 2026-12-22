@@ -5,7 +5,7 @@ Description=Qwen3-ASR speech-to-text server for voxwm
 After=default.target
 
 [Service]
-ExecStart=%h/.local/share/voxwm/qwen3-asr/venv/bin/python %h/.local/share/voxwm/qwen3-asr/server.py --host 127.0.0.1 --port 8178 --model Qwen/Qwen3-ASR-1.7B --device cuda:0 --quant nf4
+ExecStart=%h/.local/share/voxwm/qwen3-asr/venv/bin/python %h/.local/share/voxwm/qwen3-asr/server.py --host 127.0.0.1 --port 8178 --model Qwen/Qwen3-ASR-1.7B --device cuda:0 --quant nf4 --idle-timeout 1800 --lazy
 Restart=on-failure
 RestartSec=5
 

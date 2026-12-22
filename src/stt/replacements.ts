@@ -57,6 +57,10 @@ export class ReplacingTranscriber implements Transcriber {
     this.#rules = compileRules(replacements);
   }
 
+  async warmup(signal?: AbortSignal): Promise<void> {
+    await this.#inner.warmup?.(signal);
+  }
+
   async transcribe(
     audio: Float32Array,
     options?: AbortSignal | TranscribeOptions,

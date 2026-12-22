@@ -127,4 +127,22 @@ describe("WhisperServerTranscriber", () => {
     expect(await transcriber.transcribe(sample)).toBe("Close this video.");
     expect(promptsSent).toEqual([prompt, null]);
   });
+
+  it("posts to /warmup and ignores unsupported or offline endpoints", async () => {
+    const called: { url: string; method?: string }[] = [];
+    const transcriber = new WhisperServerTranscriber({
+      url: "http://127.0.0.1:8178",
+      language: "en",
+      timeoutMs: 5_000,
+      fetch: async (input, init) => {
+        called.push({
+          url: String(input instanceof Request ? input.url : input),
+          ...(init?.method ? { method: init.method } : {}),
+        });
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+    await expect(transcriber.warmup()).resolves.toBeUndefined();
+    expect(called).toEqual([{ url: "http://127.0.0.1:8178/warmup", method: "POST" }]);
+  });
 });

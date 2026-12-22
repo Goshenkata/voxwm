@@ -137,7 +137,7 @@ export const ConfigSchema = z.object({
         .prefault({}),
       /** Case-insensitive word/phrase replacements applied after transcription (e.g. "code code": "Claude Code"). */
       replacements: z.record(z.string().min(1), z.string()).default({}),
-      timeout_ms: Millis.default(15_000),
+      timeout_ms: Millis.default(30_000),
     })
     .strict(),
 
