@@ -20,6 +20,8 @@ export interface SegmenterOptions {
   readonly maxUtteranceMs: number;
   /** Optional minimum frame RMS (0..1); quieter frames are treated as silence (0 = off). */
   readonly minRms?: number | undefined;
+  /** Speech whose loudest frame stays below this RMS is discarded: models invent words for it. */
+  readonly minPeakRms?: number | undefined;
 }
 
 export type SegmenterEvent =
@@ -48,6 +50,7 @@ export class UtteranceSegmenter {
   private preRoll: Float32Array[] = [];
   private speech: Float32Array[] | undefined;
   private speechFrames = 0;
+  private peakRms = 0;
   private silenceFrames = 0;
   private started = false;
 
@@ -72,7 +75,8 @@ export class UtteranceSegmenter {
 
   push(frame: Float32Array, probability: number): SegmenterEvent[] {
     const o = this.options;
-    const effectiveProb = o.minRms && o.minRms > 0 && frameRms(frame) < o.minRms ? 0 : probability;
+    const rms = frameRms(frame);
+    const effectiveProb = o.minRms && o.minRms > 0 && rms < o.minRms ? 0 : probability;
     if (!this.speech) {
       if (effectiveProb < o.threshold) {
         this.preRoll.push(frame);
@@ -81,12 +85,14 @@ export class UtteranceSegmenter {
       }
       this.speech = [...this.preRoll, frame];
       this.preRoll = [];
+      this.peakRms = rms;
       this.speechFrames = 1;
       this.silenceFrames = 0;
       return [{ type: "speech-onset" }, ...this.checkStart()];
     }
 
     this.speech.push(frame);
+    this.peakRms = Math.max(this.peakRms, rms);
     if (effectiveProb >= o.threshold) {
       this.speechFrames++;
       this.silenceFrames = 0;
@@ -121,7 +127,7 @@ export class UtteranceSegmenter {
     const keep = all.length - Math.max(0, trailingSilence - frames(this.options.postRollMs));
     const audio = concatFrames(all.slice(0, keep));
     const durationMs = Math.round((audio.length / SAMPLE_RATE) * 1000);
-    const started = this.started;
+    const started = this.started && this.peakRms >= (this.options.minPeakRms ?? 0);
     this.reset();
     return started ? { type: "utterance", audio, durationMs } : { type: "discarded", durationMs };
   }

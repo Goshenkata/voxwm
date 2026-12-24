@@ -278,6 +278,7 @@ describe("daemon request logging", () => {
         min_silence_ms: 96,
         pre_roll_ms: 32,
         post_roll_ms: 32,
+        min_peak_rms: 0, // the test audio is silent
       },
       ui: { notify: false, message_ms: 50, listen_on_start: false },
     });

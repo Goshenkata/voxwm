@@ -18,6 +18,7 @@ import type { Desktop } from "../desktop/types.ts";
 import type { VoiceTargets } from "../integrations/dictation.ts";
 import type { DesktopView } from "../integrations/view.ts";
 import type { EditorServices } from "../integrations/vscode.ts";
+import { isChatter, joinCutOff } from "../intent/fragments.ts";
 import { isNoise, toUtterance } from "../intent/normalize.ts";
 import { type IntentRouter, lazySnapshot } from "../intent/router.ts";
 import { matchControl } from "../intent/rules.ts";
@@ -117,11 +118,15 @@ export class VoxDaemon implements ControlTarget {
   #messageTimer: NodeJS.Timeout | undefined;
   #onQuit: (() => void) | undefined;
   #unfinished: UnfinishedRequest | undefined;
+  /** The start of a command cut off by a pause ("go to"), waiting for the rest. */
+  #cutOff: { readonly utterance: Utterance; readonly until: number } | undefined;
+  #jobStarted = 0;
 
   constructor(deps: DaemonDeps) {
     this.#deps = deps;
     const { vad } = deps.config;
     this.#segmenter = new UtteranceSegmenter({
+      minPeakRms: vad.min_peak_rms,
       threshold: vad.threshold,
       minSpeechMs: vad.min_speech_ms,
       minSilenceMs: vad.min_silence_ms,
@@ -393,7 +398,7 @@ export class VoxDaemon implements ControlTarget {
   }
 
   /** Acts on one utterance and resolves with a short account of what happened. */
-  get #commandWord(): string {
+  get #commandWord(): readonly string[] {
     return this.#deps.config.dictation.command_word;
   }
 
@@ -406,27 +411,64 @@ export class VoxDaemon implements ControlTarget {
     );
   }
 
-  async #handleUtterance(
-    utterance: Utterance,
-    log: Logger = this.#requestLogger(),
-  ): Promise<string> {
+  async #handleUtterance(heard: Utterance, log: Logger = this.#requestLogger()): Promise<string> {
+    const cutOff = this.#cutOff;
+    this.#cutOff = undefined;
+    const joined =
+      cutOff && cutOff.until >= Date.now() && !this.#isControl(heard)
+        ? joinCutOff(cutOff.utterance, heard)
+        : undefined;
+    if (joined) log.info({ raw: joined.raw }, "joined with cut-off start");
+    const utterance = joined ?? heard;
     const control = matchControl(utterance);
     if (control && this.#isControl(utterance)) return this.#control(control);
     if (this.#confirmation) return "waiting for yes or no";
     if (this.#job) {
       const limit = this.#deps.config.agent.queue_size;
-      if (limit <= 0 || this.#queue.length >= limit) {
+      if (limit <= 0 || isChatter(utterance.text)) {
         log.info({ raw: utterance.raw, queued: this.#queue.length }, "busy, ignored");
-        this.#flash(`busy, ignored "${utterance.text}"`);
+        if (limit <= 0) this.#flash(`busy, ignored "${utterance.text}"`);
         return "busy";
+      }
+      // Full: the latest command is what the user wants now, so the oldest makes room.
+      while (this.#queue.length >= limit) {
+        const oldest = this.#queue.shift();
+        oldest?.log.info({ raw: oldest.utterance.raw }, "replaced by a newer command");
+        oldest?.resolve("replaced");
       }
       return new Promise<string>((resolve) => {
         this.#queue.push({ utterance, log, enqueuedAt: Date.now(), resolve });
         log.info({ raw: utterance.raw, queued: this.#queue.length }, "queued");
         this.#flash(`queued "${utterance.text}"`);
+        void this.#interruptFor(utterance, log);
       });
     }
     return this.#runCommand(utterance, log);
+  }
+
+  /**
+   * A fixed command ("go back") spoken during a long request: the user has moved on, so the
+   * request is cancelled once it has had `interrupt_after_ms`, and the queued command runs.
+   */
+  async #interruptFor(utterance: Utterance, log: Logger): Promise<void> {
+    const job = this.#job;
+    if (!job) return;
+    const { desktop, router, apps, browser, sessions, editors, config } = this.#deps;
+    const instant = await router
+      .isInstant(utterance, {
+        snapshot: lazySnapshot(desktop.wm, job.signal),
+        apps,
+        browser,
+        sessions,
+        ...(editors ? { editors } : {}),
+        signal: job.signal,
+      })
+      .catch(() => false);
+    if (!instant) return;
+    await sleep(Math.max(0, this.#jobStarted + config.agent.interrupt_after_ms - Date.now()));
+    if (this.#job !== job || !this.#queue.some((q) => q.utterance === utterance)) return;
+    log.info({ raw: utterance.raw }, "interrupted the running request");
+    job.abort();
   }
 
   #clearQueue(reason: string): void {
@@ -481,6 +523,7 @@ export class VoxDaemon implements ControlTarget {
   async #runCommand(utterance: Utterance, log: Logger): Promise<string> {
     const job = new AbortController();
     this.#job = job;
+    this.#jobStarted = Date.now();
     clearTimeout(this.#messageTimer);
     const { config, desktop, router, apps, browser, sessions, editors, view, captureScreen } =
       this.#deps;
@@ -519,7 +562,9 @@ export class VoxDaemon implements ControlTarget {
       }
       if (intent.kind === "ignore") {
         log.info({ text: utterance.text, reason: intent.reason }, "no command");
-        this.#settle(`? ${utterance.text}`);
+        if (intent.cutOff)
+          this.#cutOff = { utterance, until: Date.now() + config.agent.cut_off_ms };
+        this.#settle(intent.cutOff ? `${utterance.text} …` : `? ${utterance.text}`);
         return intent.reason;
       }
       if (intent.kind === "plan") this.#unfinished = undefined; // "keep going" means this one now

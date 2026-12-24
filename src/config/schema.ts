@@ -108,6 +108,8 @@ export const ConfigSchema = z.object({
       max_utterance_ms: Millis.default(15_000),
       /** Optional minimum frame RMS (0..1); quieter frames count as silence (0 = off). */
       min_rms: z.number().min(0).max(1).default(0),
+      /** Speech that never gets this loud (0..1) is dropped before transcribing (0 = off). */
+      min_peak_rms: z.number().min(0).max(1).default(0.015),
     })
     .strict(),
 
@@ -159,7 +161,7 @@ export const ConfigSchema = z.object({
         z.enum(["always", "on_demand", "off"]),
         z.boolean().transform((v): "always" | "off" => (v ? "always" : "off")),
       ])
-      .default("always"),
+      .default("on_demand"),
   }).strict(),
 
   vision: ModelEndpoint.extend({
@@ -341,7 +343,16 @@ export const ConfigSchema = z.object({
    */
   dictation: z
     .object({
-      command_word: z.string().min(1).default("computer"),
+      /** One word or several; spell out common mishearings ("charvis") as extra words. */
+      command_word: z
+        .union([
+          z
+            .string()
+            .min(1)
+            .transform((w) => [w]),
+          z.array(z.string().min(1)).min(1),
+        ])
+        .default(["computer", "jarvis", "charvis"]),
       /** Pause that ends speech in a chat window (the app transcribes, so pauses can be longer). */
       pause_ms: Millis.default(2_000),
       /** Longest speech handed to an app in one go. */
@@ -443,6 +454,10 @@ export const ConfigSchema = z.object({
       queue_size: z.number().int().min(0).max(10).default(1),
       /** Drop a queued command if it waited longer than this before its turn (avoids stale actions). */
       queue_ttl_ms: Millis.default(8_000),
+      /** A fixed command interrupts a request that has been running this long. */
+      interrupt_after_ms: Millis.default(5_000),
+      /** How long the start of a cut-off command ("go to") waits for the rest. */
+      cut_off_ms: Millis.default(4_000),
     })
     .strict()
     .prefault({}),

@@ -43,6 +43,7 @@ import {
   VsCodeEditors,
   VsCodeIntegration,
 } from "../integrations/vscode.ts";
+import { FragmentResolver } from "../intent/fragments.ts";
 import { OllamaPlanner } from "../intent/planner.ts";
 import { IntentRouter } from "../intent/router.ts";
 import { BUILTIN_RULES, macroRules, RuleResolver } from "../intent/rules.ts";
@@ -357,6 +358,7 @@ export async function createCommandParts(
   ];
   if (config.planner.enabled) {
     resolvers.push(
+      new FragmentResolver(),
       new OllamaPlanner(plannerOllama, {
         model: config.planner.model,
         think: config.planner.think,

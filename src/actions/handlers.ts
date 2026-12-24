@@ -9,6 +9,7 @@ import {
   historyRoute,
   normalizeUrl,
   pickBrowser,
+  waitForBrowser,
 } from "../browser/actions.ts";
 import {
   type BrowserName,
@@ -25,6 +26,7 @@ import type { Desktop, WindowInfo } from "../desktop/types.ts";
 import { onWindow, wmCommands } from "../desktop/wm-commands.ts";
 import type { EditorServices } from "../integrations/vscode.ts";
 import { describeWindows } from "../intent/describe.ts";
+import { lazySnapshot } from "../intent/router.ts";
 import type { DesktopSnapshot } from "../intent/types.ts";
 import { findAppWindow } from "../intent/windows.ts";
 import type { SessionServices } from "../sessions/types.ts";
@@ -56,6 +58,8 @@ export interface ActionContext {
   notify(title: string, body: string): void;
   /** How long launch waits for the new window. */
   readonly launchWaitMs: number;
+  /** How long a tab action waits for a browser that is starting to connect. */
+  readonly browserWaitMs: number;
 }
 
 export interface ActionHandler<S extends Step> {
@@ -142,6 +146,27 @@ function findBrowserWindow(name: BrowserName, snapshot: DesktopSnapshot): Window
   return matches.find((w) => w.workspace === current) ?? matches[0];
 }
 
+/**
+ * The browser for a tab action, and the desktop with it open. With none open, opens the default
+ * one; one that is still starting is waited for. No `name` when none connects (no extension).
+ */
+async function readyBrowser(
+  c: ActionContext,
+): Promise<{ name: BrowserName | undefined; snapshot: DesktopSnapshot }> {
+  const snapshot = await c.snapshot();
+  const connected = await pickBrowser(c.browser, snapshot, c.signal);
+  if (connected) return { name: connected, snapshot };
+  if (!snapshot.windows.some((w) => browserOfApp(w.app))) {
+    const app = c.apps.find("browser");
+    if (!app || !browserOfApp(app.desktopId ?? app.id)) return { name: undefined, snapshot };
+    await actionHandlers.launch.run({ action: "launch", app: app.name }, c);
+  }
+  // The step's snapshot was taken before the browser opened.
+  const now = () => lazySnapshot(c.desktop.wm, c.signal)();
+  const name = await waitForBrowser(c.browser, now, c.browserWaitMs, c.signal);
+  return { name, snapshot: await now() };
+}
+
 /** The browser in front, if its page can be controlled; page elements by number need it. */
 async function pageBrowser(c: ActionContext): Promise<BrowserName> {
   const focused = (await c.snapshot()).focused;
@@ -174,6 +199,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 /** How long launch waits for the new window before moving on without it. */
 export const LAUNCH_WAIT_MS = 5_000;
+/** How long a starting browser may take to connect its extension. */
+export const BROWSER_WAIT_MS = 8_000;
 const LAUNCH_POLL_MS = 100;
 
 /** Waits for a window that isn't in `before`; undefined if none appears in time. */
@@ -517,8 +544,7 @@ export const actionHandlers: ActionHandlers = {
     run: async (s, c) => {
       const url = normalizeUrl(s.url);
       if (!/^https?:\/\//i.test(url)) throw new Error(`not a web address: ${s.url}`);
-      const snapshot = await c.snapshot();
-      const name = await pickBrowser(c.browser, snapshot, c.signal);
+      const { name, snapshot } = await readyBrowser(c);
       if (!name) {
         launchDetached("xdg-open", [url]); // no extension: the default browser
         return;
@@ -537,8 +563,7 @@ export const actionHandlers: ActionHandlers = {
     describe: (s) => `search "${s.query}"`,
     risk: safe,
     run: async (s, c) => {
-      const snapshot = await c.snapshot();
-      const name = await pickBrowser(c.browser, snapshot, c.signal);
+      const { name, snapshot } = await readyBrowser(c);
       if (!name) throw new Error("no browser is connected to voxwm");
       const inBrowser =
         snapshot.focused !== undefined && browserOfApp(snapshot.focused.app) === name;

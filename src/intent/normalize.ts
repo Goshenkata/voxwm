@@ -24,16 +24,18 @@ export function normalizeText(raw: string): string {
 }
 
 /**
- * `commandWord` ("computer") at the start marks the utterance as addressed to voxwm and is
- * removed: "Computer, go to workspace 2." → "go to workspace 2".
+ * A command word ("computer", "jarvis") at the start marks the utterance as addressed to voxwm
+ * and is removed: "Hey Jarvis, go to workspace 2." → "go to workspace 2".
  */
-export function toUtterance(raw: string, commandWord?: string): Utterance {
+export function toUtterance(raw: string, commandWords: readonly string[] = []): Utterance {
   const text = normalizeText(raw);
-  const word = commandWord?.trim().toLowerCase();
-  if (word && (text === word || text.startsWith(`${word} `))) {
-    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const rest = raw.trim().replace(new RegExp(`^\\W*${escaped}\\W*`, "i"), "");
-    return { raw: rest, text: normalizeText(rest), addressed: true };
+  const words = commandWords
+    .map((w) => w.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .filter(Boolean);
+  if (words.length) {
+    const start = new RegExp(`^\\W*(?:(?:hey|ok|okay)\\W+)?(?:${words.join("|")})(?!\\w)\\W*`, "i");
+    const rest = raw.trim().replace(start, "");
+    if (rest !== raw.trim()) return { raw: rest, text: normalizeText(rest), addressed: true };
   }
   return { raw: raw.trim(), text };
 }

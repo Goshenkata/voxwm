@@ -17,6 +17,16 @@ export class IntentRouter {
     }
     return { kind: "ignore", reason: "no command matched" };
   }
+
+  /** Whether the fixed commands cover this utterance, so it needs no planner. */
+  async isInstant(utterance: Utterance, context: ResolveContext): Promise<boolean> {
+    if (!utterance.text) return false;
+    for (const resolver of this.#resolvers) {
+      if (!resolver.instant) continue;
+      if ((await resolver.resolve(utterance, context))?.kind === "plan") return true;
+    }
+    return false;
+  }
 }
 
 /** A snapshot getter that asks the window manager once, on first use. */

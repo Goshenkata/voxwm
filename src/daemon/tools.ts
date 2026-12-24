@@ -27,6 +27,7 @@ export function segmenterOptions(config: Config): SegmenterOptions {
     postRollMs: config.vad.post_roll_ms,
     maxUtteranceMs: config.vad.max_utterance_ms,
     minRms: config.vad.min_rms,
+    minPeakRms: config.vad.min_peak_rms,
   };
 }
 

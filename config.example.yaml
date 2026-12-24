@@ -7,7 +7,7 @@ whisper:
   language: en
   # Concise vocabulary/glossary hint (keep as comma-separated terms — narrative sentences can cause
   # LLM-based ASR models like Qwen3-ASR to autocomplete the prompt).
-  prompt: "Sway, workspace, Firefox, Chromium, VS Code, kitty, Alacritty, Neovim, neofetch, fastfetch, btop, paru, agy, Ranger, Spotify, YouTube, Waybar, Claude Code, Antigravity, Ollama, Gemma, Qwen, pacman, yay, systemctl, ydotool, wtype, nvidia-smi, GitHub, TypeScript, Computer, go to workspace"
+  prompt: "Sway, workspace, Firefox, Chromium, VS Code, kitty, Alacritty, Neovim, neofetch, fastfetch, btop, paru, agy, Ranger, Spotify, YouTube, Waybar, Claude Code, Antigravity, Ollama, Gemma, Qwen, pacman, yay, systemctl, ydotool, wtype, nvidia-smi, GitHub, TypeScript, Computer, Jarvis"
   # Auto-append live open windows, active agent sessions, open VS Code files, terminal commands, and top apps.
   auto_context:
     enabled: true
@@ -26,6 +26,8 @@ whisper:
     "got worse space": "go to workspace"
     "koto workspace": "go to workspace"
     "word space": "workspace"
+    "worst place": "workspace"
+    "world space": "workspace"
     "neo fetch": "neofetch"
     "paro": "paru"
     "a g y": "agy"
@@ -49,7 +51,7 @@ planner:
   model: gemma4:e4b
   think: false        # for models with a thinking mode; remove for models without one
   num_ctx: 8192       # a small context keeps the model on the GPU
-  vision: always      # always | on_demand | off (attach screenshots to planner calls)
+  vision: on_demand   # always | on_demand | off (attach screenshots to planner calls)
   # url: http://127.0.0.1:11434   # optional, defaults to ollama.url
   timeout_ms: 30000
 
@@ -71,6 +73,7 @@ vad:
   post_roll_ms: 150
   max_utterance_ms: 15000
   min_rms: 0              # optional energy floor (0..1, e.g. 0.008) to drop faint post-AEC echo
+  min_peak_rms: 0.015     # speech that never gets this loud is dropped (0: off)
 
 audio:
   # PipeWire source to record from (see `wpctl status`); overrides echo_cancel when set.
@@ -185,7 +188,8 @@ integrations:
 # say: it starts the app's dictation when you start talking and stops it when you stop, and the
 # app transcribes. Start with the command word for a command there: "computer, go to workspace 2".
 dictation:
-  command_word: computer
+  # Starts a command in a chat window, and is optional elsewhere ("Jarvis, open Firefox").
+  command_word: [computer, jarvis, charvis]
   pause_ms: 2000            # silence that ends speech in a chat window (2 s)
   max_ms: 120000
   targets:
@@ -256,6 +260,8 @@ agent:
   memory_turns: 5         # recent turns kept in short-term memory for vague follow-ups (0: off)
   memory_ttl_ms: 180000   # how long a turn stays in short-term memory (3 min)
   queue_size: 1           # commands spoken while busy that wait to run next (0: drop while busy)
+  interrupt_after_ms: 5000 # a fixed command ("go back") cancels a request running this long
+  cut_off_ms: 4000        # how long "go to …" waits for the rest of the sentence
   queue_ttl_ms: 8000      # drop a queued command if it waited longer than this before its turn
 
 ui:
