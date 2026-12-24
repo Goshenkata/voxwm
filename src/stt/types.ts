@@ -9,4 +9,6 @@ export interface Transcriber {
   transcribe(audio: Float32Array, options?: AbortSignal | TranscribeOptions): Promise<string>;
   /** Optional hint that speech may arrive soon (e.g. preload an idle-offloaded STT server). */
   warmup?(signal?: AbortSignal): Promise<void>;
+  /** Optional: free the speech model's memory until it's next needed. */
+  unload?(signal?: AbortSignal): Promise<void>;
 }

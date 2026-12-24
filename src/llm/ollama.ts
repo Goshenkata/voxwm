@@ -64,6 +64,39 @@ export class OllamaClient {
     return Reply.parse(await response.json()).message.content;
   }
 
+  /** Loads a model ahead of use. `contextLength` must match later requests, or Ollama reloads it. */
+  async load(
+    model: string,
+    { contextLength, timeoutMs }: { contextLength?: number | undefined; timeoutMs: number },
+  ): Promise<void> {
+    await this.#memory(
+      {
+        model,
+        keep_alive: this.#keepAlive,
+        ...(contextLength ? { options: { num_ctx: contextLength } } : {}),
+      },
+      timeoutMs,
+    );
+  }
+
+  /** Frees a model's memory once its running requests finish; does nothing if it isn't loaded. */
+  async unload(model: string, { timeoutMs }: { timeoutMs: number }): Promise<void> {
+    await this.#memory({ model, keep_alive: 0 }, timeoutMs);
+  }
+
+  /** /api/generate without a prompt only loads or unloads the model. */
+  async #memory(body: object, timeoutMs: number): Promise<void> {
+    const response = await fetch(new URL("/api/generate", this.#url), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({ ...body, stream: false }),
+    });
+    const text = await response.text();
+    if (!response.ok) throw new Error(`Ollama returned ${response.status}: ${text.slice(0, 300)}`);
+  }
+
   /** One embedding vector per input, from /api/embed. */
   async embed(
     model: string,

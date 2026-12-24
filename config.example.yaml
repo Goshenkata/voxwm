@@ -36,6 +36,11 @@ whisper:
   # no_speech_threshold: 0.6  # whisper-server only: optional no_speech_thold (0..1)
   timeout_ms: 30000
 
+# GPU memory: the models load when voxwm is turned on and are freed once it has been off a while.
+models:
+  preload: true                # load speech and planner when turned on (each takes about 3-7 s)
+  unload_after_off_ms: 180000  # off for 3 minutes: free the memory (0 = at once)
+
 # Ollama, used by the planner and for finding things on screen.
 ollama:
   url: http://127.0.0.1:11434

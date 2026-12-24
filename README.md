@@ -216,6 +216,9 @@ voxwm browser tabs        list the tabs of every connected browser
 voxwm vscode install [--code <cmd>] [--extensions-dir <dir>]   pack the companion extension and install it
 ```
 
+Turning voxwm on loads the speech and planner models (about 3-7 s each). After it has been off for
+3 minutes they're unloaded, freeing the GPU for other programs; see `models` in the settings.
+
 ## Settings
 
 `~/.config/voxwm/config.yaml`, created from [config.example.yaml](config.example.yaml) on first

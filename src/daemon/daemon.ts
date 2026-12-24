@@ -32,6 +32,7 @@ import type { Transcriber } from "../stt/types.ts";
 import type { Notifier } from "../ui/notifier.ts";
 import { Handoff } from "./handoff.ts";
 import { type CommandMemory, RecentCommandMemory } from "./memory.ts";
+import { type ModelLifecycle, UNMANAGED_MODELS } from "./models.ts";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
 
@@ -70,11 +71,16 @@ export interface DaemonDeps {
   readonly captureScreen?: (signal: AbortSignal) => Promise<string | undefined>;
   /** Short-term cross-command memory for vague follow-ups. */
   readonly memory?: CommandMemory;
+  /** Loads the GPU models when turned on and frees them when off. */
+  readonly models?: ModelLifecycle;
   readonly notifier: Notifier;
   readonly log: Logger;
   /** Builds the executor; the daemon supplies how confirmations are asked. */
   createExecutor(confirm: (question: string, signal: AbortSignal) => Promise<boolean>): Executor;
 }
+
+/** Quitting waits at most this long for the models to be freed. */
+const SHUTDOWN_UNLOAD_MS = 3_000;
 
 interface PendingConfirmation {
   answer(yes: boolean): void;
@@ -107,6 +113,7 @@ export class VoxDaemon implements ControlTarget {
   #handingOff = false;
   readonly #executor: Executor;
   readonly #memory: CommandMemory;
+  readonly #models: ModelLifecycle;
   #status: Status = { phase: "off", updatedAt: Date.now() };
   #stream: AudioStream | undefined;
   #listening: Promise<void> | undefined;
@@ -136,6 +143,7 @@ export class VoxDaemon implements ControlTarget {
       minRms: vad.min_rms,
     });
     this.#executor = deps.createExecutor((question, signal) => this.#confirm(question, signal));
+    this.#models = deps.models ?? UNMANAGED_MODELS;
     this.#memory =
       deps.memory ??
       new RecentCommandMemory({
@@ -197,7 +205,7 @@ export class VoxDaemon implements ControlTarget {
     this.#stream = stream;
     this.#listening = this.#listen(stream);
     this.#deps.log.info("listening");
-    void this.#deps.transcriber.warmup?.().catch(() => {});
+    this.#models.acquire();
     this.#settle();
   }
 
@@ -211,6 +219,7 @@ export class VoxDaemon implements ControlTarget {
     await (await this.#takeHandoff())?.cancel().catch((error) => this.#handoffFailed(error));
     this.#segmenter.reset();
     this.#deps.log.info("microphone closed");
+    this.#models.release();
     this.#settle();
   }
 
@@ -220,6 +229,7 @@ export class VoxDaemon implements ControlTarget {
     this.#confirmation?.answer(false);
     await this.stopListening();
     clearTimeout(this.#messageTimer);
+    await Promise.race([this.#models.close(), sleep(SHUTDOWN_UNLOAD_MS)]);
   }
 
   async #listen(stream: AudioStream): Promise<void> {
@@ -232,6 +242,7 @@ export class VoxDaemon implements ControlTarget {
       if (this.#stream !== stream) return; // closed on purpose
       this.#deps.log.error({ err: error }, "microphone failed");
       this.#stream = undefined;
+      this.#models.release();
       this.#fail(`microphone: ${errorMessage(error)}`);
     }
   }
@@ -653,6 +664,8 @@ export class VoxDaemon implements ControlTarget {
     } finally {
       if (this.#job === job) {
         this.#job = undefined;
+        // `voxwm run` while off also loads models.
+        if (!this.isListening) this.#models.release();
         this.#runNextQueued();
       }
     }
