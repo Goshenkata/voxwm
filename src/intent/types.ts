@@ -13,7 +13,8 @@ export type ControlCommand = "stop" | "sleep" | "yes" | "no" | "resume";
 export type Intent =
   | { readonly kind: "plan"; readonly plan: Plan }
   | { readonly kind: "control"; readonly command: ControlCommand }
-  | { readonly kind: "ignore"; readonly reason: string };
+  /** `cutOff`: the start of a command; the next utterance may be the rest. */
+  | { readonly kind: "ignore"; readonly reason: string; readonly cutOff?: boolean };
 
 export interface Utterance {
   /** As transcribed, with case and punctuation, for typing text verbatim. */
@@ -62,5 +63,7 @@ export interface ResolveContext {
 /** Turns an utterance into an intent, or returns undefined to let the next resolver try. */
 export interface Resolver {
   readonly name: string;
+  /** Answers at once, without a model: may interrupt a request that is taking long. */
+  readonly instant?: boolean;
   resolve(utterance: Utterance, context: ResolveContext): Promise<Intent | undefined>;
 }

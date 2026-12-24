@@ -937,6 +937,7 @@ export interface RuleResolverOptions {
 
 export class RuleResolver implements Resolver {
   readonly name = "rules";
+  readonly instant = true;
   readonly #rules: readonly Rule[];
   readonly #options: RuleResolverOptions | undefined;
 

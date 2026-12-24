@@ -40,7 +40,7 @@ const inspector = (program: RunningProgram | undefined) => ({ program: async () 
 
 describe("command word", () => {
   it("marks and strips it", () => {
-    expect(toUtterance("Computer, go to workspace 2.", "computer")).toEqual({
+    expect(toUtterance("Computer, go to workspace 2.", ["computer"])).toEqual({
       raw: "go to workspace 2.",
       text: "go to workspace 2",
       addressed: true,
@@ -48,7 +48,7 @@ describe("command word", () => {
   });
 
   it("leaves other speech alone", () => {
-    expect(toUtterance("Computers are fast.", "computer").addressed).toBeUndefined();
+    expect(toUtterance("Computers are fast.", ["computer"]).addressed).toBeUndefined();
   });
 });
 

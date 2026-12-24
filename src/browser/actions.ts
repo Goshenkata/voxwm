@@ -15,6 +15,23 @@ export async function pickBrowser(
   return focused && connected.includes(focused) ? focused : connected[0];
 }
 
+const BROWSER_POLL_MS = 100;
+
+/** `pickBrowser`, waiting up to `timeoutMs` for one that is still starting to connect. */
+export async function waitForBrowser(
+  browser: BrowserServices,
+  snapshot: () => Promise<DesktopSnapshot>,
+  timeoutMs: number,
+  signal: AbortSignal,
+): Promise<BrowserName | undefined> {
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    const name = await pickBrowser(browser, await snapshot(), signal);
+    if (name || performance.now() >= deadline) return name;
+    await pauseUnless(BROWSER_POLL_MS, signal);
+  }
+}
+
 /** "github.com/x" → "https://github.com/x"; keeps an explicit scheme. */
 export function normalizeUrl(text: string): string {
   const url = text.trim().replace(/[.,;!?]+$/, "");

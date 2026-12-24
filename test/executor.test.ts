@@ -532,3 +532,51 @@ describe("Executor", () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe("a browser that isn't connected yet", () => {
+  function starting(opts: { open: boolean; connectAfter?: number }) {
+    const windows = opts.open ? [windowInfo({ id: 5, app: "firefox", focused: true })] : [];
+    const { desktop } = fakeDesktop(windows);
+    const { apps, launched } = fakeApps(["Firefox"]);
+    let polls = 0;
+    const { browser, calls } = fakeBrowser(TABS, {}, [], {
+      connected: async () => (++polls > (opts.connectAfter ?? Infinity) ? ["firefox"] : []),
+    });
+    const executor = new Executor({
+      desktop,
+      apps: { ...apps, find: (q) => apps.find(q === "browser" ? "Firefox" : q) },
+      locator: { locate: async () => undefined },
+      browser,
+      handlers: actionHandlers,
+      policy: { confirm: "never", terminals: [] } as never,
+      confirm: async () => true,
+      notify: () => {},
+      launchWaitMs: 0,
+      browserWaitMs: 400,
+    });
+    const search = () =>
+      executor.execute(
+        { steps: [{ action: "web_search", query: "beer" }], origin: "rule", request: "" },
+        new AbortController().signal,
+      );
+    return { search, launched, calls };
+  }
+
+  it("opens one and searches once it connects", async () => {
+    const { search, launched, calls } = starting({ open: false, connectAfter: 2 });
+    await search();
+    expect(launched).toEqual(["Firefox"]);
+    expect(calls).toEqual(["tab: firefox search beer"]);
+  });
+
+  it("waits for one that was just opened, without opening another", async () => {
+    const { search, launched, calls } = starting({ open: true, connectAfter: 2 });
+    await search();
+    expect(launched).toEqual([]);
+    expect(calls).toEqual(["tab: firefox search beer"]);
+  });
+
+  it("says so when it never connects", async () => {
+    await expect(starting({ open: true }).search()).rejects.toThrow(/no browser is connected/);
+  });
+});

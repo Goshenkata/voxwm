@@ -190,6 +190,12 @@ sees it paused, plays it, and sees it playing. It gives up after `agent.max_roun
 `agent.time_budget_ms` (45 s), the same steps on the same screen, or two failed rounds in a row,
 and then a notification says what's left; "keep going" tries again from there.
 
+While a request runs, the newest thing you say waits its turn. A fixed command ("go back") cancels
+a request that has been running for 5 seconds (`agent.interrupt_after_ms`) and runs at once.
+A command cut off by a pause ("go to workspace" … "three") waits 4 seconds for the rest, and
+greetings, "okay" and the like do nothing. "Jarvis" or "computer" may start any command
+(`dictation.command_word`).
+
 ## Commands
 
 ```

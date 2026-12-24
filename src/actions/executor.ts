@@ -16,7 +16,7 @@ import type {
   Risk,
   RiskContext,
 } from "./handlers.ts";
-import { LAUNCH_WAIT_MS } from "./handlers.ts";
+import { BROWSER_WAIT_MS, LAUNCH_WAIT_MS } from "./handlers.ts";
 import type { Plan, Step } from "./schema.ts";
 
 export interface SafetyPolicy {
@@ -41,6 +41,8 @@ export interface ExecutorDeps {
   readonly onStep?: (description: string) => void;
   /** How long launch waits for the new window (default LAUNCH_WAIT_MS). */
   readonly launchWaitMs?: number;
+  /** How long a tab action waits for a browser that is starting (default BROWSER_WAIT_MS). */
+  readonly browserWaitMs?: number;
 }
 
 export interface ExecuteHooks {
@@ -98,6 +100,7 @@ export class Executor {
         gate,
         notify,
         launchWaitMs: this.#deps.launchWaitMs ?? LAUNCH_WAIT_MS,
+        browserWaitMs: this.#deps.browserWaitMs ?? BROWSER_WAIT_MS,
       };
       onStep?.(description);
       try {

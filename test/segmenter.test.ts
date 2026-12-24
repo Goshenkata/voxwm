@@ -126,4 +126,21 @@ describe("UtteranceSegmenter", () => {
     expect(types(segmenter.flush())).toEqual(["utterance"]);
     expect(segmenter.flush()).toEqual([]);
   });
+
+  it("discards speech that never gets loud enough", () => {
+    const say = (level: number) => {
+      const segmenter = new UtteranceSegmenter({ ...options, minPeakRms: 0.015 });
+      const events: SegmenterEvent[] = [];
+      for (let i = 0; i < 60; i++)
+        events.push(
+          ...segmenter.push(
+            new Float32Array(FRAME_SAMPLES).fill(i < 30 ? level : 0),
+            i < 30 ? 0.9 : 0,
+          ),
+        );
+      return types(events).at(-1);
+    };
+    expect(say(0.009)).toBe("discarded");
+    expect(say(0.05)).toBe("utterance");
+  });
 });

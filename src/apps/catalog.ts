@@ -39,6 +39,12 @@ const norm = (s: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
+/** What people say → the app's own name. */
+const SPOKEN_NAMES: Readonly<Record<string, string>> = {
+  "vs code": "visual studio code",
+  vscode: "visual studio code",
+};
+
 /** Parses the [Desktop Entry] group of a .desktop file; undefined for hidden or non-app entries. */
 export function parseDesktopEntry(id: string, path: string, text: string): AppEntry | undefined {
   const fields = new Map<string, string>();
@@ -120,7 +126,7 @@ export class DesktopAppCatalog implements AppCatalog {
   }
 
   find(query: string): AppEntry | undefined {
-    const q = norm(query);
+    const q = SPOKEN_NAMES[norm(query)] ?? norm(query);
     if (!q) return undefined;
     const tests: ((app: AppEntry) => boolean)[] = [
       (a) => norm(a.name) === q,
