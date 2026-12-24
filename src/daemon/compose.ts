@@ -93,6 +93,7 @@ import {
 } from "../vision/locator.ts";
 import { VoxDaemon } from "./daemon.ts";
 import { RecentCommandMemory } from "./memory.ts";
+import { type ManagedModel, ModelKeeper } from "./models.ts";
 
 export interface ComposeOptions {
   readonly dryRun?: boolean;
@@ -434,6 +435,56 @@ function voiceTargetRule(t: Config["dictation"]["targets"][number]): VoiceTarget
   };
 }
 
+/** Loading a model can take a while when the disk is busy; it runs in the background. */
+const MODEL_LOAD_TIMEOUT_MS = 120_000;
+const MODEL_UNLOAD_TIMEOUT_MS = 15_000;
+
+/**
+ * Every model voxwm uses. Speech comes first: it needs the GPU, while Ollama can put what doesn't
+ * fit on the CPU.
+ */
+export function managedModels(config: Config, transcriber: Transcriber): ManagedModel[] {
+  const { preload } = config.models;
+  const { planner, vision, browser, integrations } = config;
+  const models: ManagedModel[] = [
+    {
+      name: "speech",
+      ...(preload ? { load: async () => transcriber.warmup?.() } : {}),
+      unload: async () => transcriber.unload?.(),
+    },
+  ];
+  const seen = new Set<string>();
+  const add = (
+    endpoint: { model: string; url?: string | undefined; num_ctx?: number | undefined },
+    load: boolean,
+  ) => {
+    const url = modelUrl(endpoint, config);
+    const key = `${url} ${endpoint.model}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const client = new OllamaClient(url, config.ollama.keep_alive);
+    models.push({
+      name: endpoint.model,
+      ...(load
+        ? {
+            load: () =>
+              client.load(endpoint.model, {
+                contextLength: endpoint.num_ctx,
+                timeoutMs: MODEL_LOAD_TIMEOUT_MS,
+              }),
+          }
+        : {}),
+      unload: () => client.unload(endpoint.model, { timeoutMs: MODEL_UNLOAD_TIMEOUT_MS }),
+    });
+  };
+  if (planner.enabled) add(planner, preload);
+  if (vision.enabled) add(vision, false);
+  if (browser.enabled && browser.embedding) add(browser.embedding, false);
+  if (integrations.sessions.enabled && integrations.sessions.embedding)
+    add(integrations.sessions.embedding, false);
+  return models;
+}
+
 export async function createDaemon(config: Config, options: ComposeOptions = {}) {
   const { log, close: closeLog } = await createLogger(config, options.foreground ?? false);
   const realDesktop = createDesktop();
@@ -541,6 +592,10 @@ export async function createDaemon(config: Config, options: ComposeOptions = {})
         })
       : NO_CLIP_RECORDER,
     transcriber,
+    models: new ModelKeeper(managedModels(config, transcriber), {
+      unloadAfterMs: config.models.unload_after_off_ms,
+      log,
+    }),
     sttContext,
     notifier: config.ui.notify
       ? new NotifySendNotifier(config.ui.notify_timeout_ms)

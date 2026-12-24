@@ -128,7 +128,7 @@ describe("WhisperServerTranscriber", () => {
     expect(promptsSent).toEqual([prompt, null]);
   });
 
-  it("posts to /warmup and ignores unsupported or offline endpoints", async () => {
+  it("posts to /warmup and /unload and ignores unsupported or offline endpoints", async () => {
     const called: { url: string; method?: string }[] = [];
     const transcriber = new WhisperServerTranscriber({
       url: "http://127.0.0.1:8178",
@@ -143,6 +143,10 @@ describe("WhisperServerTranscriber", () => {
       },
     });
     await expect(transcriber.warmup()).resolves.toBeUndefined();
-    expect(called).toEqual([{ url: "http://127.0.0.1:8178/warmup", method: "POST" }]);
+    await expect(transcriber.unload()).resolves.toBeUndefined();
+    expect(called).toEqual([
+      { url: "http://127.0.0.1:8178/warmup", method: "POST" },
+      { url: "http://127.0.0.1:8178/unload", method: "POST" },
+    ]);
   });
 });

@@ -143,6 +143,17 @@ export const ConfigSchema = z.object({
     })
     .strict(),
 
+  /** When the speech, planner, vision and embedding models use GPU memory. */
+  models: z
+    .object({
+      /** Load the speech and planner models when voxwm is turned on, not at the first command. */
+      preload: z.boolean().default(true),
+      /** Free their memory once voxwm has been off this long (0 = at once). */
+      unload_after_off_ms: z.number().int().min(0).max(86_400_000).default(180_000),
+    })
+    .strict()
+    .prefault({}),
+
   ollama: z
     .object({
       url: Url,

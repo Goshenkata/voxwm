@@ -44,9 +44,18 @@ export class WhisperServerTranscriber implements Transcriber {
   }
 
   async warmup(signal?: AbortSignal): Promise<void> {
+    await this.#hint("/warmup", signal);
+  }
+
+  async unload(signal?: AbortSignal): Promise<void> {
+    await this.#hint("/unload", signal);
+  }
+
+  /** Memory hints only the Qwen3-ASR server knows; whisper-server answers 404, which is fine. */
+  async #hint(path: string, signal?: AbortSignal): Promise<void> {
     const { url, timeoutMs, fetch: fetchImpl = globalThis.fetch } = this.#options;
     const timeout = AbortSignal.timeout(timeoutMs);
-    await fetchImpl(new URL("/warmup", url), {
+    await fetchImpl(new URL(path, url), {
       method: "POST",
       redirect: "error",
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,

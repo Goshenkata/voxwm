@@ -61,6 +61,10 @@ export class ReplacingTranscriber implements Transcriber {
     await this.#inner.warmup?.(signal);
   }
 
+  async unload(signal?: AbortSignal): Promise<void> {
+    await this.#inner.unload?.(signal);
+  }
+
   async transcribe(
     audio: Float32Array,
     options?: AbortSignal | TranscribeOptions,
